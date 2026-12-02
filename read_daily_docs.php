@@ -1,261 +1,215 @@
 <?php
-// 2026-12-01 17:53:06
+// 2026-12-02 23:08:06
 
 /* PHP
-Topic: PDO (PHP Data Objects) for Secure Database Interaction  
+Topic: PHP Generators (Yield)
 
-Explanation:  
-PDO is a PHP extension that provides a consistent interface for accessing different databases.  
-It supports prepared statements, which help prevent SQL injection by separating query structure from data.  
-With PDO you can switch database drivers (MySQL, PostgreSQL, SQLite, etc.) by changing only the DSN string.  
-Error handling is flexible; you can configure PDO to throw exceptions for easier debugging.  
-PDO also offers transaction support, allowing you to commit or roll back multiple queries as a single unit.  
+Explanation:
+Generators allow you to create iterators without building an entire array in memory.  
+Using the `yield` keyword, a function can pause its execution and return a value, then resume later.  
+This is especially useful for processing large data sets or streams where memory efficiency matters.  
+Each call to `yield` produces the next value in the sequence, and the generator maintains its internal state.  
+Generators can be used in `foreach` loops just like regular arrays, but they generate values on‑the‑fly.
 
-Code example (MySQL connection, prepared SELECT, and fetching results):  
-
+Code example with comments:
 <?php
-// Data Source Name: specify driver, host, database name, charset
-$dsn = 'mysql:host=localhost;dbname=testdb;charset=utf8mb4';
-
-// Database credentials
-$username = 'dbuser';
-$password = 'dbpass';
-
-try {
-    // Create a new PDO instance with error mode set to exceptions
-    $pdo = new PDO($dsn, $username, $password, [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-    ]);
-
-    // Prepare a SQL statement with a placeholder
-    $stmt = $pdo->prepare('SELECT id, name, email FROM users WHERE status = :status');
-
-    // Bind a value to the placeholder (prevents SQL injection)
-    $status = 'active';
-    $stmt->bindParam(':status', $status, PDO::PARAM_STR);
-
-    // Execute the prepared statement
-    $stmt->execute();
-
-    // Fetch all matching rows as an associative array
-    $users = $stmt->fetchAll();
-
-    // Iterate over results
-    foreach ($users as $user) {
-        echo "ID: {$user['id']}, Name: {$user['name']}, Email: {$user['email']}\n";
+// Define a generator function that yields numbers from 1 up to $max
+function getNumbers(int $max): Generator
+{
+    for ($i = 1; $i <= $max; $i++) {
+        // Yield the current number and pause execution here
+        yield $i;
     }
-} catch (PDOException $e) {
-    // Handle connection or query errors
-    echo 'Database error: ' . $e->getMessage();
+}
+
+// Create a generator instance for numbers 1 through 5
+$numbers = getNumbers(5);
+
+// Iterate over the generator; each iteration resumes the function
+foreach ($numbers as $number) {
+    // Output each yielded number
+    echo $number . PHP_EOL;
 }
 ?>
 */
 
 /* Laravel
-Topic: Custom Validation Rules in Laravel
+Topic: Laravel Service Container (IoC Container)
 
-Explanation:
-Custom validation rules let you encapsulate complex validation logic in a reusable class.  
-They are generated with the artisan command and must implement the Rule contract.  
-Inside the rule you define the passes method for the validation check and the message method for the error text.  
-You can inject dependencies (e.g., services or repositories) into the rule’s constructor.  
-After creating the rule, apply it in Form Requests or directly in validator arrays just like any built‑in rule.
+Explanation:  
+The Laravel Service Container is the core of the framework’s dependency injection system. It manages class dependencies and performs automatic resolution, allowing you to type‑hint classes in constructors or controller methods. By binding abstractions to concrete implementations, you can swap implementations without changing the consuming code. The container also supports contextual bindings, singleton bindings, and binding callbacks for advanced configuration. Using the container promotes loose coupling, easier testing, and cleaner code organization.
 
-Code example with comments:
+Code Example (app/Providers/AppServiceProvider.php):
 
-php artisan make:rule ValidPhoneNumber   // creates app/Rules/ValidPhoneNumber.php
-
-<?php
-
-namespace App\Rules;
-
-use Illuminate\Contracts\Validation\Rule;
-
-class ValidPhoneNumber implements Rule
+public function register()
 {
-    // You may inject services here if needed
-    public function __construct()
-    {
-        // initialization code
-    }
+    // Bind an interface to a concrete class so the container can resolve it automatically
+    $this->app->bind(
+        App\Contracts\PaymentGateway::class,
+        App\Services\StripePaymentGateway::class
+    );
 
-    // Determines if the validation rule passes
-    public function passes($attribute, $value)
-    {
-        // Simple example: must be 10 digits and start with a non‑zero digit
-        return preg_match('/^[1-9][0-9]{9}$/', $value);
-    }
+    // Register a singleton instance; the same object will be returned on each resolution
+    $this->app->singleton(
+        App\Services\ReportGenerator::class,
+        function ($app) {
+            // The $app variable is the container itself; you can resolve other services here
+            $logger = $app->make(App\Logging\Logger::class);
+            return new App\Services\ReportGenerator($logger);
+        }
+    );
 
-    // Returns the validation error message
-    public function message()
-    {
-        return 'The :attribute must be a valid 10‑digit phone number.';
-    }
+    // Contextual binding: when FooController needs a PaymentGateway, give it a different implementation
+    $this->app->when(App\Http\Controllers\FooController::class)
+              ->needs(App\Contracts\PaymentGateway::class)
+              ->give(App\Services\PayPalPaymentGateway::class);
 }
 
---- Using the custom rule in a Form Request ---
+// Usage in a controller (app/Http/Controllers/OrderController.php):
 
-<?php
+use App\Contracts\PaymentGateway;
 
-namespace App\Http\Requests;
-
-use Illuminate\Foundation\Http\FormRequest;
-use App\Rules\ValidPhoneNumber;
-
-class StoreContactRequest extends FormRequest
+class OrderController extends Controller
 {
-    public function authorize()
+    protected $gateway;
+
+    // The container automatically injects the bound implementation (StripePaymentGateway)
+    public function __construct(PaymentGateway $gateway)
     {
-        return true;   // adjust authorization as needed
+        $this->gateway = $gateway;
     }
 
-    public function rules()
+    public function store(Request $request)
     {
-        return [
-            'name'   => 'required|string|max:255',
-            'email'  => 'required|email',
-            'phone'  => ['required', new ValidPhoneNumber()], // apply custom rule
-        ];
+        // Use the injected payment gateway to process a payment
+        $this->gateway->charge($request->user(), $request->amount);
+        // ...
     }
-}
-
---- Direct usage in a controller ---
-
-<?php
-
-use Illuminate\Support\Facades\Validator;
-use App\Rules\ValidPhoneNumber;
-
-public function store(Request $request)
-{
-    $validator = Validator::make($request->all(), [
-        'phone' => ['required', new ValidPhoneNumber()],
-    ]);
-
-    if ($validator->fails()) {
-        return redirect()->back()->withErrors($validator);
-    }
-
-    // Continue processing the valid data
 }
 */
 
 /* MySQL
-Topic: MySQL Indexes – Improving Query Performance  
+Topic: Recursive Common Table Expressions (CTEs) for Hierarchical Data
 
 Explanation:  
-Indexes are data structures that allow MySQL to find rows quickly without scanning the entire table.  
-A primary key automatically creates a unique clustered index, while secondary indexes are created on other columns.  
-Choosing the right columns for indexes can dramatically reduce I/O and execution time for SELECT queries.  
-However, indexes consume additional disk space and can slow down INSERT, UPDATE, and DELETE operations because the index must be maintained.  
-Use EXPLAIN to verify that a query is using an index and consider covering indexes to avoid extra lookups.
+A recursive CTE allows you to query hierarchical or tree‑structured data in a single SELECT statement. The CTE is defined with an initial (anchor) query that returns the top‑level rows, followed by a UNION ALL with a recursive query that references the CTE itself to retrieve child rows. MySQL evaluates the recursive part repeatedly until no new rows are produced, enabling you to traverse any depth of the hierarchy. This technique is useful for organizational charts, category trees, bill‑of‑materials, and adjacency‑list models. Proper indexing on the parent‑key column is important for performance, especially with large hierarchies.
 
-Code example with comments:  
+Code example (employees table with id, name, manager_id):
 
-CREATE TABLE employees (  
-    emp_id INT AUTO_INCREMENT PRIMARY KEY,   -- primary key creates a clustered index  
-    first_name VARCHAR(50),  
-    last_name VARCHAR(50),  
-    department_id INT,  
-    salary DECIMAL(10,2)  
-);  
+-- Sample data creation
+CREATE TABLE employees (
+    id INT PRIMARY KEY,
+    name VARCHAR(50) NOT NULL,
+    manager_id INT NULL,
+    FOREIGN KEY (manager_id) REFERENCES employees(id)
+);
 
--- Create a secondary index on department_id to speed up department searches  
-CREATE INDEX idx_dept ON employees (department_id);  
+INSERT INTO employees (id, name, manager_id) VALUES
+(1, 'Alice', NULL),      -- top‑level manager
+(2, 'Bob', 1),
+(3, 'Carol', 1),
+(4, 'Dave', 2),
+(5, 'Eve', 2),
+(6, 'Frank', 3);
 
--- Create a composite index on last_name and first_name for faster name lookups  
-CREATE INDEX idx_name ON employees (last_name, first_name);  
+-- Recursive CTE to list each employee with their management chain depth
+WITH RECURSIVE emp_hierarchy AS (
+    -- Anchor member: start with top‑level managers (no manager_id)
+    SELECT
+        id,
+        name,
+        manager_id,
+        1 AS level      -- root level
+    FROM employees
+    WHERE manager_id IS NULL
 
--- Use EXPLAIN to see if the query uses the idx_dept index  
-EXPLAIN SELECT * FROM employees WHERE department_id = 5;  
+    UNION ALL
 
--- Drop an index when it is no longer needed  
-DROP INDEX idx_name ON employees;   -- removes the composite index  
+    -- Recursive member: join children to their parent rows from the CTE
+    SELECT
+        e.id,
+        e.name,
+        e.manager_id,
+        eh.level + 1 AS level
+    FROM employees e
+    INNER JOIN emp_hierarchy eh ON e.manager_id = eh.id
+)
+SELECT
+    id,
+    name,
+    manager_id,
+    level
+FROM emp_hierarchy
+ORDER BY level, manager_id, id;   -- results show hierarchy depth from top to bottom  
 */
 
 /* JavaScript
-Topic: Closures in JavaScript
+Topic: Closures in JavaScript  
 
-Explanation:
+Explanation:  
 A closure is a function that retains access to the variables of its outer (enclosing) function even after that outer function has finished executing.  
-Closures enable data privacy by allowing inner functions to manipulate hidden state without exposing it globally.  
-They are created every time a function is defined, capturing the lexical environment at that point in time.  
-Common use cases include function factories, event handlers, and maintaining state in asynchronous callbacks.  
-Understanding closures is essential for mastering functional patterns and avoiding common memory‑leak pitfalls.
+Closures enable data encapsulation, allowing private state that cannot be accessed directly from the outside.  
+They are created every time a function is defined, capturing the lexical environment at that moment.  
+Common uses include function factories, memoization, and managing asynchronous callbacks.  
+Understanding closures is essential for writing modular, maintainable JavaScript code.  
 
-Code example with comments:
-function makeCounter(initialValue) {          // outer function that creates a private counter
-    let count = initialValue;                // this variable is captured by the closure
-    return function() {                     // the inner function forms a closure over 'count'
-        count += 1;                          // modify the private variable
-        return count;                        // expose the updated value
-    };
-}
+Code example:  
 
-const counterA = makeCounter(0); // each call gets its own closure with separate state
-console.log(counterA()); // 1
-console.log(counterA()); // 2
+function makeCounter(initialValue) {                // outer function receives an initial value  
+    let count = initialValue;                      // private variable, not exposed directly  
 
-const counterB = makeCounter(10);
-console.log(counterB()); // 11
-console.log(counterA()); // 3   // counterA's state is independent from counterB  
+    return function step(increment) {              // inner function forms a closure over count  
+        count += increment;                        // can read and modify the captured variable  
+        console.log('Current count:', count);     // side effect to show the result  
+        return count;                             // returns the updated count  
+    };                                             // the inner function is returned and kept alive  
+}                                                  // end of outer function  
+
+// Create two independent counters using the same factory function  
+const counterA = makeCounter(0);                   
+const counterB = makeCounter(10);                  
+
+counterA(5);   // prints "Current count: 5", returns 5  
+counterA(2);   // prints "Current count: 7", returns 7  
+
+counterB(3);   // prints "Current count: 13", returns 13  
+counterB(-2);  // prints "Current count: 11", returns 11  
+
+// The two counters maintain separate private 'count' variables because each closure captures its own lexical environment.
 */
 
 /* AI
-Topic: Chain‑of‑Thought Prompt Engineering for Complex Reasoning  
+Topic: Few-Shot Prompt Engineering with the OpenAI Chat Completion API  
 
 Explanation:  
-Chain‑of‑Thought (CoT) prompting guides large language models to generate intermediate reasoning steps before delivering a final answer, improving accuracy on multi‑step problems. By explicitly requesting the model to “think step by step,” you encourage it to break down the task into logical sub‑tasks. This technique works well for math, logic puzzles, and code explanations where hidden dependencies exist. CoT prompts can be combined with few‑shot examples to further reinforce the desired reasoning pattern. When integrated into an API call, the same prompt template can be reused across many queries, providing a simple yet powerful tool for developers.
+Few-shot prompting provides the model with a small set of example interactions to guide its behavior without fine‑tuning. By embedding a few input‑output pairs in the system or user message, you can shape the style, format, or domain knowledge the model uses. This technique is especially useful when you need consistent output formats, such as JSON logs or markdown tables. It works across all GPT‑4 models and can be combined with temperature control for deterministic results. Careful selection of examples reduces hallucinations and improves relevance to the task.
 
-Code example (Python, using OpenAI’s chat completion API):
+Code example (Python, using openai library):  
+import os  
+import openai  
 
-import os
-import json
-import openai
+# Load your API key from an environment variable  
+openai.api_key = os.getenv("OPENAI_API_KEY")  
 
-# Load your OpenAI API key from an environment variable
-openai.api_key = os.getenv("OPENAI_API_KEY")
+# Define a few-shot prompt: two examples of a user asking for a summary and the desired JSON response  
+few_shot = """User: Summarize the plot of 'Pride and Prejudice' in one sentence.  
+Assistant: {"summary": "A spirited young woman navigates love and social expectations in Regency England."}  
 
-def chain_of_thought(question: str) -> str:
-    """
-    Sends a prompt that asks the model to think step‑by‑step before answering.
-    Returns the model's full response, including the reasoning trace.
-    """
-    # Prompt template with an explicit instruction and a few‑shot example
-    prompt = (
-        "You are a helpful assistant that solves problems by reasoning step by step.\n"
-        "Example:\n"
-        "Q: A train travels 60 km/h for 2 hours and then 80 km/h for 3 hours. What is the total distance?\n"
-        "A: First, compute the distance for each segment.\n"
-        "   - 60 km/h * 2 h = 120 km\n"
-        "   - 80 km/h * 3 h = 240 km\n"
-        "   Then add them together: 120 km + 240 km = 360 km.\n"
-        "   The total distance is 360 km.\n"
-        "Now solve the following:\n"
-        f"Q: {question}\n"
-        "A:"
-    )
+User: Summarize the plot of 'The Great Gatsby' in one sentence.  
+Assistant: {"summary": "A mysterious millionaire's lavish parties mask his obsessive longing for a lost love."}  
 
-    # Call the chat completion endpoint with a system message that sets the role
-    response = openai.ChatCompletion.create(
-        model="gpt-4o-mini",
-        messages=[
-            {"role": "system", "content": "You are a reasoning assistant."},
-            {"role": "user", "content": prompt}
-        ],
-        temperature=0.2,      # low temperature for more deterministic reasoning
-        max_tokens=300
-    )
+User: Summarize the plot of 'To Kill a Mockingbird' in one sentence."""  
 
-    # Extract and return the assistant's answer
-    answer = response["choices"][0]["message"]["content"]
-    return answer.strip()
+response = openai.ChatCompletion.create(  
+    model="gpt-4o-mini",  
+    messages=[{"role": "system", "content": "You are a concise summarizer that always returns JSON."},  
+              {"role": "user", "content": few_shot}],  
+    temperature=0,          # deterministic output  
+    max_tokens=100,  
+)  
 
-# Example usage
-if __name__ == "__main__":
-    query = "A farmer has 15 chickens. Each chicken lays 2 eggs per day. How many eggs are collected in a week?"
-    result = chain_of_thought(query)
-    print("Model response with reasoning:\n", result)
+# Extract and print the assistant's JSON answer  
+assistant_message = response["choices"][0]["message"]["content"]  
+print(assistant_message)   # Expected: {"summary": "A young lawyer defends a Black man in the racially charged Deep South, exposing deep prejudice."}
 */
 
