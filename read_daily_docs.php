@@ -1,215 +1,189 @@
 <?php
-// 2026-12-02 23:08:06
+// 2026-12-04 02:21:38
 
 /* PHP
-Topic: PHP Generators (Yield)
+Topic: PDO (PHP Data Objects) Prepared Statements
 
 Explanation:
-Generators allow you to create iterators without building an entire array in memory.  
-Using the `yield` keyword, a function can pause its execution and return a value, then resume later.  
-This is especially useful for processing large data sets or streams where memory efficiency matters.  
-Each call to `yield` produces the next value in the sequence, and the generator maintains its internal state.  
-Generators can be used in `foreach` loops just like regular arrays, but they generate values on‑the‑fly.
+Prepared statements in PDO allow you to safely execute SQL queries with user‑supplied data. They separate the query structure from the actual values, preventing SQL injection attacks. When a statement is prepared, the database parses and compiles it once, then you can bind different parameters each time you execute it. This approach also improves performance for repeated queries. PDO supports named and positional placeholders, and it works with many database systems using a consistent API.
 
-Code example with comments:
+Code example (with comments):
 <?php
-// Define a generator function that yields numbers from 1 up to $max
-function getNumbers(int $max): Generator
-{
-    for ($i = 1; $i <= $max; $i++) {
-        // Yield the current number and pause execution here
-        yield $i;
-    }
+// Create a new PDO instance (replace DSN, username, password with your own)
+$dsn = 'mysql:host=localhost;dbname=testdb;charset=utf8mb4';
+$username = 'dbuser';
+$password = 'dbpass';
+$options = [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, // Throw exceptions on errors
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC // Fetch rows as associative arrays
+];
+$pdo = new PDO($dsn, $username, $password, $options);
+
+// Define an INSERT query with named placeholders
+$sql = "INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())";
+
+// Prepare the statement once
+$stmt = $pdo->prepare($sql);
+
+// Example data that might come from a form
+$inputData = [
+    ['username' => 'alice', 'email' => 'alice@example.com'],
+    ['username' => 'bob',   'email' => 'bob@example.org'],
+    ['username' => 'carol', 'email' => 'carol@example.net']
+];
+
+// Loop through data and execute the prepared statement each time
+foreach ($inputData as $user) {
+    // Bind values to the named placeholders and execute
+    $stmt->execute([
+        ':username' => $user['username'],
+        ':email'    => $user['email']
+    ]);
 }
 
-// Create a generator instance for numbers 1 through 5
-$numbers = getNumbers(5);
-
-// Iterate over the generator; each iteration resumes the function
-foreach ($numbers as $number) {
-    // Output each yielded number
-    echo $number . PHP_EOL;
-}
+// Optionally retrieve the ID of the last inserted row
+$lastId = $pdo->lastInsertId();
+echo "Last inserted user ID: $lastId\n";
 ?>
 */
 
 /* Laravel
-Topic: Laravel Service Container (IoC Container)
+Topic: Custom Validation Rules in Laravel
 
 Explanation:  
-The Laravel Service Container is the core of the framework’s dependency injection system. It manages class dependencies and performs automatic resolution, allowing you to type‑hint classes in constructors or controller methods. By binding abstractions to concrete implementations, you can swap implementations without changing the consuming code. The container also supports contextual bindings, singleton bindings, and binding callbacks for advanced configuration. Using the container promotes loose coupling, easier testing, and cleaner code organization.
+Laravel’s validation system lets you create reusable, object‑oriented rules that encapsulate complex logic. By implementing the Illuminate\Contracts\Validation\Rule interface you define two methods: passes, which contains the validation check, and message, which returns the error text. Custom rules can be injected directly into the validator array, keeping your controller or FormRequest clean and readable. They are especially useful for domain‑specific checks such as format constraints, database lookups, or external API verification. Once created, the rule class can be reused across multiple requests without duplication.
 
-Code Example (app/Providers/AppServiceProvider.php):
+Code example:  
+<?php  
+namespace App\Rules;  
 
-public function register()
-{
-    // Bind an interface to a concrete class so the container can resolve it automatically
-    $this->app->bind(
-        App\Contracts\PaymentGateway::class,
-        App\Services\StripePaymentGateway::class
-    );
+use Illuminate\Contracts\Validation\Rule;  
 
-    // Register a singleton instance; the same object will be returned on each resolution
-    $this->app->singleton(
-        App\Services\ReportGenerator::class,
-        function ($app) {
-            // The $app variable is the container itself; you can resolve other services here
-            $logger = $app->make(App\Logging\Logger::class);
-            return new App\Services\ReportGenerator($logger);
-        }
-    );
+class Uppercase implements Rule  
+{  
+    // Determine if the validation rule passes.  
+    public function passes($attribute, $value)  
+    {  
+        // The value must be completely uppercase.  
+        return strtoupper($value) === $value;  
+    }  
 
-    // Contextual binding: when FooController needs a PaymentGateway, give it a different implementation
-    $this->app->when(App\Http\Controllers\FooController::class)
-              ->needs(App\Contracts\PaymentGateway::class)
-              ->give(App\Services\PayPalPaymentGateway::class);
-}
+    // Get the validation error message.  
+    public function message()  
+    {  
+        return 'The :attribute must be uppercase.';  
+    }  
+}  
 
-// Usage in a controller (app/Http/Controllers/OrderController.php):
-
-use App\Contracts\PaymentGateway;
-
-class OrderController extends Controller
-{
-    protected $gateway;
-
-    // The container automatically injects the bound implementation (StripePaymentGateway)
-    public function __construct(PaymentGateway $gateway)
-    {
-        $this->gateway = $gateway;
-    }
-
-    public function store(Request $request)
-    {
-        // Use the injected payment gateway to process a payment
-        $this->gateway->charge($request->user(), $request->amount);
-        // ...
-    }
-}
+// In a controller method or Form Request:  
+$request->validate([  
+    'title' => ['required', new \App\Rules\Uppercase], // Apply the custom rule  
+]);  
 */
 
 /* MySQL
-Topic: Recursive Common Table Expressions (CTEs) for Hierarchical Data
+Topic: Common Table Expressions (CTEs) in MySQL  
 
 Explanation:  
-A recursive CTE allows you to query hierarchical or tree‑structured data in a single SELECT statement. The CTE is defined with an initial (anchor) query that returns the top‑level rows, followed by a UNION ALL with a recursive query that references the CTE itself to retrieve child rows. MySQL evaluates the recursive part repeatedly until no new rows are produced, enabling you to traverse any depth of the hierarchy. This technique is useful for organizational charts, category trees, bill‑of‑materials, and adjacency‑list models. Proper indexing on the parent‑key column is important for performance, especially with large hierarchies.
+A Common Table Expression is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
+CTEs improve query readability by allowing you to define subqueries with meaningful names before using them.  
+They support recursion, enabling hierarchical queries such as organizational charts or tree traversals.  
+MySQL introduced support for CTEs in version 8.0, making complex queries easier to write and maintain.  
+Multiple CTEs can be defined in a single WITH clause, separated by commas, and are scoped only to the statement that follows.  
 
-Code example (employees table with id, name, manager_id):
-
--- Sample data creation
-CREATE TABLE employees (
-    id INT PRIMARY KEY,
-    name VARCHAR(50) NOT NULL,
-    manager_id INT NULL,
-    FOREIGN KEY (manager_id) REFERENCES employees(id)
-);
-
-INSERT INTO employees (id, name, manager_id) VALUES
-(1, 'Alice', NULL),      -- top‑level manager
-(2, 'Bob', 1),
-(3, 'Carol', 1),
-(4, 'Dave', 2),
-(5, 'Eve', 2),
-(6, 'Frank', 3);
-
--- Recursive CTE to list each employee with their management chain depth
-WITH RECURSIVE emp_hierarchy AS (
-    -- Anchor member: start with top‑level managers (no manager_id)
-    SELECT
-        id,
-        name,
-        manager_id,
-        1 AS level      -- root level
-    FROM employees
-    WHERE manager_id IS NULL
-
-    UNION ALL
-
-    -- Recursive member: join children to their parent rows from the CTE
-    SELECT
-        e.id,
-        e.name,
-        e.manager_id,
-        eh.level + 1 AS level
-    FROM employees e
-    INNER JOIN emp_hierarchy eh ON e.manager_id = eh.id
-)
-SELECT
-    id,
-    name,
-    manager_id,
-    level
-FROM emp_hierarchy
-ORDER BY level, manager_id, id;   -- results show hierarchy depth from top to bottom  
+Code example (with comments):  
+WITH RECURSIVE employee_hierarchy AS (  
+    -- Anchor member: select the top‑level manager(s)  
+    SELECT employee_id, manager_id, name, 1 AS level  
+    FROM employees  
+    WHERE manager_id IS NULL  
+  
+    UNION ALL  
+  
+    -- Recursive member: find subordinates of the previous level  
+    SELECT e.employee_id, e.manager_id, e.name, eh.level + 1  
+    FROM employees e  
+    INNER JOIN employee_hierarchy eh ON e.manager_id = eh.employee_id  
+)  
+SELECT employee_id, manager_id, name, level  
+FROM employee_hierarchy  
+ORDER BY level, manager_id;  
 */
 
 /* JavaScript
-Topic: Closures in JavaScript  
+Topic: Event Loop and Microtasks  
 
 Explanation:  
-A closure is a function that retains access to the variables of its outer (enclosing) function even after that outer function has finished executing.  
-Closures enable data encapsulation, allowing private state that cannot be accessed directly from the outside.  
-They are created every time a function is defined, capturing the lexical environment at that moment.  
-Common uses include function factories, memoization, and managing asynchronous callbacks.  
-Understanding closures is essential for writing modular, maintainable JavaScript code.  
+The JavaScript runtime uses an event loop to handle asynchronous operations. Tasks like setTimeout callbacks are placed in the macrotask queue, while promises resolve into the microtask queue. After each macrotask completes, the engine processes all pending microtasks before rendering the next frame. Understanding this order helps avoid subtle bugs where code runs later than expected. It also explains why promise callbacks run before timers even if both are scheduled in the same tick.  
 
 Code example:  
+function log(message) {  
+    console.log(message);  
+}  
 
-function makeCounter(initialValue) {                // outer function receives an initial value  
-    let count = initialValue;                      // private variable, not exposed directly  
+log('Start');  
 
-    return function step(increment) {              // inner function forms a closure over count  
-        count += increment;                        // can read and modify the captured variable  
-        console.log('Current count:', count);     // side effect to show the result  
-        return count;                             // returns the updated count  
-    };                                             // the inner function is returned and kept alive  
-}                                                  // end of outer function  
+setTimeout(() => {  
+    // macrotask: runs after the current call stack and all microtasks  
+    log('Timeout');  
+}, 0);  
 
-// Create two independent counters using the same factory function  
-const counterA = makeCounter(0);                   
-const counterB = makeCounter(10);                  
+Promise.resolve().then(() => {  
+    // microtask: runs immediately after the current call stack  
+    log('Promise then');  
+});  
 
-counterA(5);   // prints "Current count: 5", returns 5  
-counterA(2);   // prints "Current count: 7", returns 7  
+log('End');  
 
-counterB(3);   // prints "Current count: 13", returns 13  
-counterB(-2);  // prints "Current count: 11", returns 11  
-
-// The two counters maintain separate private 'count' variables because each closure captures its own lexical environment.
+// Expected output order:  
+// Start  
+// End  
+// Promise then  
+// Timeout   (runs after the microtask queue is emptied)
 */
 
 /* AI
-Topic: Few-Shot Prompt Engineering with the OpenAI Chat Completion API  
+Topic: Few‑Shot Prompt Engineering for GPT‑4  
 
 Explanation:  
-Few-shot prompting provides the model with a small set of example interactions to guide its behavior without fine‑tuning. By embedding a few input‑output pairs in the system or user message, you can shape the style, format, or domain knowledge the model uses. This technique is especially useful when you need consistent output formats, such as JSON logs or markdown tables. It works across all GPT‑4 models and can be combined with temperature control for deterministic results. Careful selection of examples reduces hallucinations and improves relevance to the task.
+Few‑shot prompting supplies the model with a small number of example input‑output pairs before the actual query, guiding it to produce responses in the desired format. This technique is especially useful when the task does not have a dedicated fine‑tuned model and you need consistent, structured output. By carefully selecting representative examples, you can control tone, style, and level of detail while keeping token usage low. The examples are placed in the system or user messages so the model treats them as part of the instruction context. Effective few‑shot prompts can dramatically improve accuracy on classification, data extraction, or code generation tasks without additional training.
 
-Code example (Python, using openai library):  
+Code example (Python, OpenAI API) with inline comments:  
+
 import os  
 import openai  
 
-# Load your API key from an environment variable  
+# Set your API key – replace with your actual key or use an environment variable  
 openai.api_key = os.getenv("OPENAI_API_KEY")  
 
-# Define a few-shot prompt: two examples of a user asking for a summary and the desired JSON response  
-few_shot = """User: Summarize the plot of 'Pride and Prejudice' in one sentence.  
-Assistant: {"summary": "A spirited young woman navigates love and social expectations in Regency England."}  
+# Define a few‑shot prompt: two examples of converting natural‑language questions into SQL  
+few_shot_prompt = """\
+User: Convert the question to SQL: "How many orders were placed in 2023?"  
+Assistant: SELECT COUNT(*) FROM orders WHERE YEAR(order_date) = 2023;  
 
-User: Summarize the plot of 'The Great Gatsby' in one sentence.  
-Assistant: {"summary": "A mysterious millionaire's lavish parties mask his obsessive longing for a lost love."}  
+User: Convert the question to SQL: "List the names of customers from New York who spent more than $500."  
+Assistant: SELECT name FROM customers WHERE city = 'New York' AND total_spent > 500;  
 
-User: Summarize the plot of 'To Kill a Mockingbird' in one sentence."""  
+User: Convert the question to SQL: "______"  
+Assistant:"""  
 
+# Replace the blank with the actual user query  
+user_query = "How many distinct products were sold in March?"  
+full_prompt = few_shot_prompt.replace("______", user_query)  
+
+# Call the ChatCompletion endpoint with the constructed prompt  
 response = openai.ChatCompletion.create(  
-    model="gpt-4o-mini",  
-    messages=[{"role": "system", "content": "You are a concise summarizer that always returns JSON."},  
-              {"role": "user", "content": few_shot}],  
-    temperature=0,          # deterministic output  
-    max_tokens=100,  
+    model="gpt-4",  
+    messages=[  
+        {"role": "system", "content": "You are a helpful assistant that translates English questions into SQL queries."},  
+        {"role": "user", "content": full_prompt}  
+    ],  
+    temperature=0.0,   # deterministic output for code generation  
+    max_tokens=150  
 )  
 
-# Extract and print the assistant's JSON answer  
-assistant_message = response["choices"][0]["message"]["content"]  
-print(assistant_message)   # Expected: {"summary": "A young lawyer defends a Black man in the racially charged Deep South, exposing deep prejudice."}
+# Extract and print the generated SQL statement  
+sql_output = response.choices[0].message.content.strip()  
+print("Generated SQL:", sql_output)  
 */
 
