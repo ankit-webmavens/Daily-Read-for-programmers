@@ -1,189 +1,252 @@
 <?php
-// 2026-12-04 02:21:38
+// 2026-12-05 09:34:54
 
 /* PHP
-Topic: PDO (PHP Data Objects) Prepared Statements
+Topic: PHP Generators – Memory‑efficient Iteration
 
-Explanation:
-Prepared statements in PDO allow you to safely execute SQL queries with user‑supplied data. They separate the query structure from the actual values, preventing SQL injection attacks. When a statement is prepared, the database parses and compiles it once, then you can bind different parameters each time you execute it. This approach also improves performance for repeated queries. PDO supports named and positional placeholders, and it works with many database systems using a consistent API.
+Explanation:  
+- Generators allow you to write functions that can be paused and resumed, yielding values one at a time instead of returning a complete array.  
+- They are implemented using the `yield` keyword, turning a regular function into an iterator automatically.  
+- This approach drastically reduces memory consumption when dealing with large data sets or infinite sequences.  
+- The generator maintains its own execution state, so each call to `next()` resumes where the previous `yield` left off.  
+- Generators can also receive values from the caller using `send()` (available via the `Generator` object's `send()` method).  
 
-Code example (with comments):
-<?php
-// Create a new PDO instance (replace DSN, username, password with your own)
-$dsn = 'mysql:host=localhost;dbname=testdb;charset=utf8mb4';
-$username = 'dbuser';
-$password = 'dbpass';
-$options = [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, // Throw exceptions on errors
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC // Fetch rows as associative arrays
-];
-$pdo = new PDO($dsn, $username, $password, $options);
+Code Example:  
+<?php  
+// Define a generator that yields the first N Fibonacci numbers  
+function fibonacciGenerator(int $limit): Generator {  
+    $a = 0;  
+    $b = 1;  
+    for ($i = 0; $i < $limit; $i++) {  
+        // Yield the current number and pause execution  
+        yield $a;  
+        // Compute the next Fibonacci number  
+        $temp = $a + $b;  
+        $a = $b;  
+        $b = $temp;  
+    }  
+}  
 
-// Define an INSERT query with named placeholders
-$sql = "INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())";
-
-// Prepare the statement once
-$stmt = $pdo->prepare($sql);
-
-// Example data that might come from a form
-$inputData = [
-    ['username' => 'alice', 'email' => 'alice@example.com'],
-    ['username' => 'bob',   'email' => 'bob@example.org'],
-    ['username' => 'carol', 'email' => 'carol@example.net']
-];
-
-// Loop through data and execute the prepared statement each time
-foreach ($inputData as $user) {
-    // Bind values to the named placeholders and execute
-    $stmt->execute([
-        ':username' => $user['username'],
-        ':email'    => $user['email']
-    ]);
-}
-
-// Optionally retrieve the ID of the last inserted row
-$lastId = $pdo->lastInsertId();
-echo "Last inserted user ID: $lastId\n";
+// Use the generator in a foreach loop – values are produced on demand  
+foreach (fibonacciGenerator(10) as $index => $value) {  
+    echo "Fibonacci #{$index}: {$value}\n";  
+}  
 ?>
 */
 
 /* Laravel
-Topic: Custom Validation Rules in Laravel
+Topic: Laravel Form Request Validation
 
 Explanation:  
-Laravel’s validation system lets you create reusable, object‑oriented rules that encapsulate complex logic. By implementing the Illuminate\Contracts\Validation\Rule interface you define two methods: passes, which contains the validation check, and message, which returns the error text. Custom rules can be injected directly into the validator array, keeping your controller or FormRequest clean and readable. They are especially useful for domain‑specific checks such as format constraints, database lookups, or external API verification. Once created, the rule class can be reused across multiple requests without duplication.
+Form Request classes encapsulate validation logic, keeping controllers clean and reusable. They extend the base FormRequest class and automatically authorize the request before applying rules. Inside the rules method you define an array of validation rules for each input field. The authorize method can be used to implement permission checks for the request. When the request is injected into a controller method, Laravel validates the data and redirects back with errors if validation fails.
 
-Code example:  
-<?php  
-namespace App\Rules;  
+Code example (app/Http/Requests/StorePostRequest.php):
 
-use Illuminate\Contracts\Validation\Rule;  
+<?php
+namespace App\Http\Requests;
 
-class Uppercase implements Rule  
-{  
-    // Determine if the validation rule passes.  
-    public function passes($attribute, $value)  
-    {  
-        // The value must be completely uppercase.  
-        return strtoupper($value) === $value;  
-    }  
+use Illuminate\Foundation\Http\FormRequest;
 
-    // Get the validation error message.  
-    public function message()  
-    {  
-        return 'The :attribute must be uppercase.';  
-    }  
-}  
+class StorePostRequest extends FormRequest
+{
+    // Determine if the user is authorized to make this request.
+    public function authorize()
+    {
+        // Return true to allow all users, or implement custom logic.
+        return true;
+    }
 
-// In a controller method or Form Request:  
-$request->validate([  
-    'title' => ['required', new \App\Rules\Uppercase], // Apply the custom rule  
-]);  
+    // Define validation rules for the incoming request data.
+    public function rules()
+    {
+        return [
+            // Title is required, must be a string, max length 255 characters.
+            'title' => 'required|string|max:255',
+            // Body is required and must be at least 10 characters.
+            'body' => 'required|string|min:10',
+            // Optional image file, must be an image and not exceed 2MB.
+            'image' => 'nullable|image|max:2048',
+        ];
+    }
+
+    // Customize error messages (optional).
+    public function messages()
+    {
+        return [
+            'title.required' => 'Please provide a title for the post.',
+            'body.min' => 'The body must contain at least 10 characters.',
+        ];
+    }
+}
+?>
+
+Controller usage (app/Http/Controllers/PostController.php):
+
+<?php
+namespace App\Http\Controllers;
+
+use App\Http\Requests\StorePostRequest;
+use App\Models\Post;
+
+class PostController extends Controller
+{
+    public function store(StorePostRequest $request)
+    {
+        // Validation has already passed at this point.
+        $validated = $request->validated();
+
+        // Create a new post using the validated data.
+        $post = Post::create($validated);
+
+        // If an image was uploaded, store it and update the post record.
+        if ($request->hasFile('image')) {
+            $path = $request->file('image')->store('public/images');
+            $post->update(['image_path' => $path]);
+        }
+
+        return redirect()->route('posts.show', $post);
+    }
+}
+?>
 */
 
 /* MySQL
-Topic: Common Table Expressions (CTEs) in MySQL  
+Topic: MySQL Stored Procedures with Parameters
 
-Explanation:  
-A Common Table Expression is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
-CTEs improve query readability by allowing you to define subqueries with meaningful names before using them.  
-They support recursion, enabling hierarchical queries such as organizational charts or tree traversals.  
-MySQL introduced support for CTEs in version 8.0, making complex queries easier to write and maintain.  
-Multiple CTEs can be defined in a single WITH clause, separated by commas, and are scoped only to the statement that follows.  
+Explanation:
+Stored procedures let you bundle a set of SQL statements so they can be executed repeatedly with a single call.  
+By defining input (IN), output (OUT), or input‑output (INOUT) parameters you can pass values into the procedure and retrieve results without extra queries.  
+Parameters are declared with their data types, and you can use them inside the body just like regular variables.  
+Procedures improve code reuse, reduce network traffic, and can encapsulate business logic on the server side.  
+They are especially useful for complex operations such as batch updates, calculations, or conditional inserts.
 
-Code example (with comments):  
-WITH RECURSIVE employee_hierarchy AS (  
-    -- Anchor member: select the top‑level manager(s)  
-    SELECT employee_id, manager_id, name, 1 AS level  
-    FROM employees  
-    WHERE manager_id IS NULL  
-  
-    UNION ALL  
-  
-    -- Recursive member: find subordinates of the previous level  
-    SELECT e.employee_id, e.manager_id, e.name, eh.level + 1  
-    FROM employees e  
-    INNER JOIN employee_hierarchy eh ON e.manager_id = eh.employee_id  
-)  
-SELECT employee_id, manager_id, name, level  
-FROM employee_hierarchy  
-ORDER BY level, manager_id;  
+Code example with comments:
+DELIMITER $$
+
+CREATE PROCEDURE AddEmployee(
+    IN p_name VARCHAR(100),          -- employee name supplied by the caller
+    IN p_dept_id INT,               -- department identifier supplied by the caller
+    OUT p_new_id INT)               -- will hold the autogenerated employee id
+BEGIN
+    -- Insert a new row into the employees table
+    INSERT INTO employees (name, department_id, hired_date)
+    VALUES (p_name, p_dept_id, CURRENT_DATE());
+
+    -- Retrieve the last automatically generated primary key
+    SET p_new_id = LAST_INSERT_ID();
+END$$
+
+DELIMITER ;
+
+-- Example call:
+-- Declare a variable to receive the output
+SET @emp_id = 0;
+CALL AddEmployee('Jane Doe', 3, @emp_id);
+SELECT @emp_id AS new_employee_id;
 */
 
 /* JavaScript
-Topic: Event Loop and Microtasks  
+Topic: Closures in JavaScript  
 
 Explanation:  
-The JavaScript runtime uses an event loop to handle asynchronous operations. Tasks like setTimeout callbacks are placed in the macrotask queue, while promises resolve into the microtask queue. After each macrotask completes, the engine processes all pending microtasks before rendering the next frame. Understanding this order helps avoid subtle bugs where code runs later than expected. It also explains why promise callbacks run before timers even if both are scheduled in the same tick.  
+A closure is a function that retains access to the variables from its lexical scope even after that outer function has finished executing. This means the inner function can read or modify variables defined outside of its own body. Closures are created every time a function is created, enabling patterns like data privacy, function factories, and partial application. They are a core concept for asynchronous code, event handlers, and module design. Understanding closures helps avoid common pitfalls such as unintentionally sharing mutable state across multiple invocations.  
 
 Code example:  
-function log(message) {  
-    console.log(message);  
+function makeCounter(initial) {  
+    // 'count' is a variable in the outer function's scope  
+    let count = initial;  
+
+    // The inner function forms a closure over 'count'  
+    return function increment(step = 1) {  
+        // It can read and modify 'count' even after makeCounter has returned  
+        count += step;  
+        console.log(`Current count: ${count}`);  
+        return count;  
+    };  
 }  
 
-log('Start');  
+// Create two independent counters using the same factory function  
+const counterA = makeCounter(0);  
+const counterB = makeCounter(10);  
 
-setTimeout(() => {  
-    // macrotask: runs after the current call stack and all microtasks  
-    log('Timeout');  
-}, 0);  
+counterA();        // Current count: 1  
+counterA(5);       // Current count: 6  
+counterB();        // Current count: 11  
+counterB(2);       // Current count: 13  
 
-Promise.resolve().then(() => {  
-    // microtask: runs immediately after the current call stack  
-    log('Promise then');  
-});  
-
-log('End');  
-
-// Expected output order:  
-// Start  
-// End  
-// Promise then  
-// Timeout   (runs after the microtask queue is emptied)
+// Each counter maintains its own private 'count' variable thanks to the closure.
 */
 
 /* AI
-Topic: Few‑Shot Prompt Engineering for GPT‑4  
+Topic: Retrieval-Augmented Generation (RAG) with OpenAI API for Code Assistance  
 
 Explanation:  
-Few‑shot prompting supplies the model with a small number of example input‑output pairs before the actual query, guiding it to produce responses in the desired format. This technique is especially useful when the task does not have a dedicated fine‑tuned model and you need consistent, structured output. By carefully selecting representative examples, you can control tone, style, and level of detail while keeping token usage low. The examples are placed in the system or user messages so the model treats them as part of the instruction context. Effective few‑shot prompts can dramatically improve accuracy on classification, data extraction, or code generation tasks without additional training.
+Retrieval‑augmented generation combines a vector store of relevant documents with a language model to produce more accurate and grounded answers. In a programming context, you embed code snippets, documentation, or Stack Overflow posts, then retrieve the most relevant pieces based on the user’s query. The retrieved texts are concatenated with the prompt and sent to the LLM, which can cite the sources or generate code that directly reflects the retrieved material. This approach reduces hallucinations, improves factual correctness, and speeds up debugging by surfacing real examples. Implementing RAG with the OpenAI API involves three steps: embedding creation, similarity search, and prompt construction.  
 
-Code example (Python, OpenAI API) with inline comments:  
+Code example (Python, using `openai`, `numpy`, and `faiss` for vector search):
 
-import os  
-import openai  
+import os
+import openai
+import numpy as np
+import faiss
 
-# Set your API key – replace with your actual key or use an environment variable  
-openai.api_key = os.getenv("OPENAI_API_KEY")  
+# Initialize OpenAI client (set your API key in the environment)
+openai.api_key = os.getenv("OPENAI_API_KEY")
 
-# Define a few‑shot prompt: two examples of converting natural‑language questions into SQL  
-few_shot_prompt = """\
-User: Convert the question to SQL: "How many orders were placed in 2023?"  
-Assistant: SELECT COUNT(*) FROM orders WHERE YEAR(order_date) = 2023;  
+def embed_text(text: str) -> np.ndarray:
+    """Get a 1536‑dimensional embedding from OpenAI's text‑embedding‑ada‑002 model."""
+    response = openai.Embedding.create(
+        model="text-embedding-ada-002",
+        input=text
+    )
+    return np.array(response["data"][0]["embedding"], dtype="float32")
 
-User: Convert the question to SQL: "List the names of customers from New York who spent more than $500."  
-Assistant: SELECT name FROM customers WHERE city = 'New York' AND total_spent > 500;  
+# ----- Build a simple in‑memory vector store -----
+documents = [
+    "How to read a CSV file in Python using pandas: pd.read_csv('file.csv')",
+    "Use list comprehension for filtering: [x for x in lst if condition]",
+    "Python's pathlib.Path can join paths: Path('folder') / 'file.txt'",
+    "To sort a dictionary by value: sorted(d.items(), key=lambda kv: kv[1])",
+    "Use try/except to catch IOError when opening files."
+]
 
-User: Convert the question to SQL: "______"  
-Assistant:"""  
+# Compute embeddings for each document
+doc_embeddings = np.vstack([embed_text(doc) for doc in documents])
 
-# Replace the blank with the actual user query  
-user_query = "How many distinct products were sold in March?"  
-full_prompt = few_shot_prompt.replace("______", user_query)  
+# Create a FAISS index (L2 distance)
+dim = doc_embeddings.shape[1]
+index = faiss.IndexFlatL2(dim)
+index.add(doc_embeddings)   # add vectors to the index
 
-# Call the ChatCompletion endpoint with the constructed prompt  
-response = openai.ChatCompletion.create(  
-    model="gpt-4",  
-    messages=[  
-        {"role": "system", "content": "You are a helpful assistant that translates English questions into SQL queries."},  
-        {"role": "user", "content": full_prompt}  
-    ],  
-    temperature=0.0,   # deterministic output for code generation  
-    max_tokens=150  
-)  
+def retrieve(query: str, k: int = 3) -> list[str]:
+    """Return the top‑k most similar documents to the query."""
+    query_vec = embed_text(query).reshape(1, -1)
+    distances, indices = index.search(query_vec, k)
+    return [documents[i] for i in indices[0]]
 
-# Extract and print the generated SQL statement  
-sql_output = response.choices[0].message.content.strip()  
-print("Generated SQL:", sql_output)  
+def generate_answer(query: str) -> str:
+    """Run RAG: retrieve, build prompt, call LLM, return response."""
+    retrieved = retrieve(query)
+    # Build a prompt that includes the retrieved snippets
+    prompt = (
+        "You are an expert Python programmer. Answer the user's question using only the "
+        "information provided below. Cite the source numbers in brackets.\n\n"
+        "Sources:\n"
+    )
+    for i, src in enumerate(retrieved, 1):
+        prompt += f"[{i}] {src}\n"
+    prompt += f"\nUser question: {query}\nAnswer:"
+    
+    response = openai.ChatCompletion.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.2
+    )
+    return response.choices[0].message.content.strip()
+
+# Example usage
+user_query = "How can I read a CSV file and handle missing values?"
+answer = generate_answer(user_query)
+print(answer)   # The LLM will answer, referencing the relevant snippet.
 */
 
