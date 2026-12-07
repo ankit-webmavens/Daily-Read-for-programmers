@@ -1,221 +1,217 @@
 <?php
-// 2026-12-06 09:15:02
+// 2026-12-07 10:18:10
 
 /* PHP
-Topic: PHP Traits  
+PHP Topic: Generators (using yield)
 
 Explanation:  
-Traits are a mechanism for code reuse in single inheritance languages like PHP.  
-They allow you to compose classes from reusable sets of methods without using inheritance.  
-A trait can contain methods, properties, and even abstract method declarations.  
-Classes can use multiple traits, and method conflicts can be resolved with insteadof and as operators.  
-Traits are especially useful for sharing functionality across unrelated class hierarchies.  
+Generators allow a function to produce a sequence of values over time without building an entire array in memory.  
+When the function encounters the yield keyword, it returns the yielded value and pauses its execution state.  
+On the next iteration, execution resumes right after the previous yield, preserving local variables and the call stack.  
+This is especially useful for processing large data sets, reading files line‑by‑line, or streaming results from a database.  
+Generators improve performance and reduce memory consumption compared to returning full collections.
 
-Code Example:  
-<?php  
+Code example (with inline comments):
 
-// Define a reusable trait with common logging functionality  
-trait LoggerTrait {  
-    // Simple method to log messages with a timestamp  
-    public function log(string $message): void {  
-        echo "[" . date('Y-m-d H:i:s') . "] " . $message . PHP_EOL;  
-    }  
+<?php
+// A generator that yields each line of a text file
+function readLines(string $filePath): Generator
+{
+    $handle = fopen($filePath, 'r');           // Open the file for reading
+    if ($handle === false) {
+        throw new RuntimeException('Cannot open file.');
+    }
 
-    // Abstract method that concrete classes must implement to provide a context name  
-    abstract protected function getContextName(): string;  
+    try {
+        while (($line = fgets($handle)) !== false) {
+            yield rtrim($line, "\r\n");      // Yield the current line (trim line endings)
+        }
+    } finally {
+        fclose($handle);                     // Ensure the file is closed even if iteration stops early
+    }
+}
 
-    // Helper method that uses the abstract method to include context in logs  
-    public function logWithContext(string $message): void {  
-        $context = $this->getContextName();  
-        $this->log("{$context}: {$message}");  
-    }  
-}  
-
-// First class that uses the trait and defines its own context  
-class UserService {  
-    use LoggerTrait;  
-
-    protected function getContextName(): string {  
-        return "UserService";  
-    }  
-
-    public function createUser(string $username): void {  
-        // ... creation logic ...  
-        $this->logWithContext("Created user '{$username}'");  
-    }  
-}  
-
-// Second class that also uses the same trait but with a different context  
-class OrderService {  
-    use LoggerTrait;  
-
-    protected function getContextName(): string {  
-        return "OrderService";  
-    }  
-
-    public function placeOrder(int $orderId): void {  
-        // ... order logic ...  
-        $this->logWithContext("Placed order #{$orderId}");  
-    }  
-}  
-
-// Demonstration  
-$userSvc = new UserService();  
-$userSvc->createUser('alice');  
-
-$orderSvc = new OrderService();  
-$orderSvc->placeOrder(12345);  
-
-?>  
+// Using the generator
+foreach (readLines('large_log.txt') as $lineNumber => $text) {
+    // $lineNumber is zero‑based index provided automatically by foreach
+    echo "Line " . ($lineNumber + 1) . ": " . $text . PHP_EOL;
+    // You could add a break condition here to stop early without reading the whole file
+}
+?>
 */
 
 /* Laravel
-Topic: Laravel Service Container and Automatic Dependency Injection
+Laravel Service Container & Dependency Injection
 
-Explanation:  
-The Laravel service container is a powerful tool that manages class dependencies and performs automatic resolution. It allows you to bind interfaces to concrete implementations, making your code more modular and testable. When a class is type‑hinted in a controller or another class’s constructor, Laravel will automatically resolve and inject the required instance. This eliminates the need for manual object creation and supports inversion of control (IoC). You can also bind singletons or contextual bindings for more advanced scenarios.
+The Laravel service container is a powerful tool that manages class dependencies and performs automatic resolution. It allows you to bind interfaces to concrete implementations, making your code loosely coupled and easier to test. By type‑hinting dependencies in class constructors, Laravel automatically injects the appropriate objects. This mechanism centralizes configuration and promotes the SOLID principles, especially the Dependency Inversion Principle. Using the container, you can swap implementations without changing the consuming code, which is ideal for mock testing or feature toggles.
 
-Code example (a controller that receives a repository via dependency injection):
+Example:
 
-<?php
-namespace App\Http\Controllers;
+// app/Contracts/PaymentGateway.php
+namespace App\Contracts;
+interface PaymentGateway {
+    public function charge(float $amount);
+}
 
-use App\Http\Controllers\Controller;
-use App\Repositories\UserRepositoryInterface;   // Interface to be injected
-use Illuminate\Http\Request;
-
-class UserController extends Controller
-{
-    // The container will automatically resolve an implementation of UserRepositoryInterface
-    protected $users;
-
-    public function __construct(UserRepositoryInterface $users)
-    {
-        $this->users = $users;   // Assigned to a class property for later use
-    }
-
-    // Example action that uses the injected repository
-    public function index(Request $request)
-    {
-        // Retrieve all users via the repository
-        $allUsers = $this->users->all();
-
-        // Return a JSON response (could be a view in a real app)
-        return response()->json($allUsers);
+// app/Services/StripePaymentGateway.php
+namespace App\Services;
+use App\Contracts\PaymentGateway;
+class StripePaymentGateway implements PaymentGateway {
+    public function charge(float $amount) {
+        // Logic to charge via Stripe API
+        return "Charged {$amount} using Stripe.";
     }
 }
-?>
 
-// Binding the interface to a concrete class (usually placed in a service provider)
-
-<?php
+// app/Providers/AppServiceProvider.php
 namespace App\Providers;
-
 use Illuminate\Support\ServiceProvider;
-use App\Repositories\UserRepositoryInterface;
-use App\Repositories\EloquentUserRepository;   // Concrete implementation
-
-class RepositoryServiceProvider extends ServiceProvider
-{
-    public function register()
-    {
-        // Bind the interface to the concrete class so the container knows what to resolve
-        $this->app->bind(UserRepositoryInterface::class, EloquentUserRepository::class);
+use App\Contracts\PaymentGateway;
+use App\Services\StripePaymentGateway;
+class AppServiceProvider extends ServiceProvider {
+    public function register() {
+        // Bind the interface to the concrete class
+        $this->app->bind(PaymentGateway::class, StripePaymentGateway::class);
     }
 }
-?>
+
+// app/Http/Controllers/OrderController.php
+namespace App\Http\Controllers;
+use App\Contracts\PaymentGateway;
+use Illuminate\Http\Request;
+class OrderController extends Controller {
+    protected $paymentGateway;
+    // The service container injects the bound implementation automatically
+    public function __construct(PaymentGateway $paymentGateway) {
+        $this->paymentGateway = $paymentGateway;
+    }
+    public function store(Request $request) {
+        $amount = $request->input('total');
+        $result = $this->paymentGateway->charge($amount);
+        return response()->json(['message' => $result]);
+    }
+}
 */
 
 /* MySQL
-Topic Name: Common Table Expressions (CTEs) in MySQL
+Topic: Recursive Common Table Expressions (CTE) for Hierarchical Queries
 
-Explanation:
-A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
-CTEs improve query readability by allowing you to break complex logic into named subqueries.  
-They can be recursive, enabling hierarchical data processing such as organization charts or bill‑of‑materials.  
-MySQL supports CTEs starting from version 8.0, using the WITH clause placed before the main query.  
-Multiple CTEs can be defined in a single WITH clause, separated by commas, and referenced later in the statement.
+Explanation:  
+A recursive CTE lets you query hierarchical or tree‑structured data in a single SELECT statement.  
+It consists of an anchor member (the base rows) and a recursive member that repeatedly joins the CTE to the underlying table.  
+MySQL evaluates the recursive member until no new rows are produced, allowing you to walk parent‑child relationships of arbitrary depth.  
+You can limit recursion depth with the MAX_RECURSION_DEPTH option or by adding a termination condition.  
+Recursive CTEs are useful for organizational charts, category trees, bill‑of‑materials, and graph traversals.
 
-Code Example (with inline comments):
-WITH RECURSIVE OrgChart AS (                      -- Define a recursive CTE named OrgChart
-    SELECT EmployeeID, ManagerID, Name, 1 AS Level   -- Anchor member: top‑level employees
-    FROM Employees
-    WHERE ManagerID IS NULL                         -- No manager means top of hierarchy
-    UNION ALL
-    SELECT e.EmployeeID, e.ManagerID, e.Name, oc.Level + 1   -- Recursive member: join to parent rows
-    FROM Employees e
-    JOIN OrgChart oc ON e.ManagerID = oc.EmployeeID
-)
-SELECT EmployeeID, Name, Level
-FROM OrgChart
-ORDER BY Level, EmployeeID;                         -- Final query uses the CTE to list employees by hierarchy level.
+Code example (employees table: id, name, manager_id):
+
+-- Anchor member: start with top‑level employees (no manager)  
+WITH RECURSIVE emp_hierarchy AS (  
+    SELECT  
+        id,  
+        name,  
+        manager_id,  
+        1 AS level   -- root level  
+    FROM employees  
+    WHERE manager_id IS NULL  
+
+    UNION ALL  
+
+    -- Recursive member: attach direct reports to the current hierarchy  
+    SELECT  
+        e.id,  
+        e.name,  
+        e.manager_id,  
+        eh.level + 1 AS level   -- increment depth  
+    FROM employees e  
+    JOIN emp_hierarchy eh ON e.manager_id = eh.id  
+)  
+SELECT  
+    id, name, manager_id, level  
+FROM emp_hierarchy  
+ORDER BY level, manager_id;   -- show hierarchy ordered by depth and manager  
 */
 
 /* JavaScript
-Topic: JavaScript Closures
+Topic: Closures in JavaScript  
 
-Explanation:
-A closure is created when an inner function accesses variables from an outer function that has already finished executing.  
-The inner function retains a reference to the outer scope’s variables, forming a persistent lexical environment.  
-Closures enable data encapsulation, allowing private state that cannot be accessed directly from the outside.  
-They are commonly used for function factories, event handlers, and maintaining state across asynchronous calls.  
-Understanding closures is essential for writing modular, memory‑efficient, and secure JavaScript code.
+Explanation:  
+- A closure is a function that retains access to its lexical environment even after the outer function has finished executing.  
+- This means the inner function can read and modify variables declared in the outer scope.  
+- Closures are created every time a function is created, allowing private state and data encapsulation.  
+- They are widely used for factories, event handlers, and maintaining state between calls.  
+- Understanding closures helps avoid common pitfalls such as unintentionally sharing mutable state.
 
-Code example with comments:
-function makeCounter(initialValue) {          // outer function creates a private variable
-    let count = initialValue;                // this variable is captured by the inner function
+Code example with comments:  
+function makeCounter() {  
+    let count = 0;                     // private variable, not accessible from outside  
+    return function() {                // inner function forms a closure over count  
+        // each call increments and returns the current count  
+        count++;  
+        return count;  
+    };  
+}  
 
-    return function() {                     // the inner function forms a closure over 'count'
-        count += 1;                         // it can read and modify the private variable
-        return count;                       // each call returns the updated count
-    };
-}
-
-const counterA = makeCounter(0);             // counterA has its own private 'count'
-console.log(counterA()); // 1
-console.log(counterA()); // 2
-
-const counterB = makeCounter(10);            // counterB has a separate private 'count'
-console.log(counterB()); // 11
-console.log(counterA()); // 3   // counterA’s state is independent of counterB  
+const counter = makeCounter();          // counter now holds the closure  
+console.log(counter()); // 1  
+console.log(counter()); // 2  
+console.log(counter()); // 3   (the private count variable persists across calls)
 */
 
 /* AI
-Topic: Chain‑of‑Thought Prompt Engineering for Complex Reasoning  
+Topic: Prompt Engineering for Few‑Shot Text Classification with OpenAI’s Chat Completion API  
 
 Explanation:  
-Chain‑of‑Thought (CoT) prompting asks a language model to spell out intermediate reasoning steps before arriving at a final answer.  
-Providing a few examples where the answer is preceded by a step‑by‑step explanation helps the model learn the desired pattern.  
-When the model sees this structure, it can extend the reasoning process to new, unseen problems such as math puzzles or logic riddles.  
-CoT often yields higher accuracy on multi‑step tasks because the model’s internal chain of logic becomes explicit.  
-Adjusting temperature and max tokens lets you trade off between detailed reasoning and concise responses.  
+Few‑shot prompting lets you teach a language model a new classification task by providing a handful of labeled examples directly in the prompt. By carefully formatting the prompt (e.g., using a consistent “Input → Output” pattern), the model can infer the desired mapping without any fine‑tuning. This approach is rapid, requires no additional training data, and works well for tasks where you have only a few examples. The key is to keep the examples clear, maintain the same style for all, and include an explicit instruction that the model should return only the label. Below is a Python snippet that builds such a prompt and calls the OpenAI API to classify new sentences.
 
-Code example (Python, OpenAI API):  
+```python
+import os
+import openai
 
-import os  
-import openai  
+# Load your OpenAI API key from an environment variable
+openai.api_key = os.getenv("OPENAI_API_KEY")
 
-# Load your OpenAI API key from environment variable  
-openai.api_key = os.getenv("OPENAI_API_KEY")  
+def build_few_shot_prompt(examples, new_input):
+    """
+    Construct a prompt for few‑shot classification.
+    Each example is a tuple (text, label).
+    The prompt follows the pattern:
+    Text: <text>
+    Sentiment: <label>
+    """
+    prompt = "Classify the sentiment of the following sentences as Positive, Negative, or Neutral.\n\n"
+    for text, label in examples:
+        prompt += f"Text: {text}\nSentiment: {label}\n\n"
+    prompt += f"Text: {new_input}\nSentiment:"
+    return prompt
 
-# Define a few‑shot CoT prompt with two solved examples  
-base_prompt = """Solve the problem by thinking step by step.\n\nProblem: A train travels 60 km/h for 2 hours and then 80 km/h for 1.5 hours. What is the total distance?\nAnswer: First, compute 60 km/h * 2 h = 120 km. Then compute 80 km/h * 1.5 h = 120 km. Add them: 120 km + 120 km = 240 km. So the total distance is 240 km.\n---\nProblem: A rectangle has a length of 8 cm and width of 5 cm. What is its area?\nAnswer: Area = length * width = 8 cm * 5 cm = 40 cm². So the area is 40 cm².\n---\nProblem: """  
+# Few‑shot examples (you can adjust or add more)
+few_shot_examples = [
+    ("I love this product, it works great!", "Positive"),
+    ("The service was terrible and slow.", "Negative"),
+    ("It arrived on time, nothing special.", "Neutral")
+]
 
-# The new question we want the model to solve  
-new_question = "A garden has 12 rows of tomato plants, each row containing 15 plants. If each plant yields 3 tomatoes, how many tomatoes are harvested in total?"  
+# New sentence to classify
+new_sentence = "The movie was okay, not the best but not the worst."
 
-# Combine base prompt with the new question  
-full_prompt = base_prompt + new_question + "\nAnswer:"  
+# Build the prompt
+prompt_text = build_few_shot_prompt(few_shot_examples, new_sentence)
 
-response = openai.Completion.create(  
-    model="gpt-4o-mini",          # or any available model that supports CoT  
-    prompt=full_prompt,  
-    temperature=0.2,               # lower temperature for more deterministic reasoning  
-    max_tokens=150,                # enough tokens for a detailed chain of thought  
-    stop=["---"]                   # stop at the separator if multiple answers are generated  
-)  
+# Call the Chat Completion endpoint with a system prompt that enforces a short answer
+response = openai.ChatCompletion.create(
+    model="gpt-4o-mini",
+    messages=[
+        {"role": "system", "content": "You are a concise classifier. Respond with only the label."},
+        {"role": "user", "content": prompt_text}
+    ],
+    temperature=0.0,   # deterministic output
+    max_tokens=5       # enough for a single word label
+)
 
-# Print the model's step‑by‑step answer  
-print(response.choices[0].text.strip())  
+# Extract and print the predicted label
+predicted_label = response.choices[0].message.content.strip()
+print(f"Predicted Sentiment: {predicted_label}")
+```
 */
 
