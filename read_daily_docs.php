@@ -1,217 +1,254 @@
 <?php
-// 2026-12-07 10:18:10
+// 2026-12-08 12:10:37
 
 /* PHP
-PHP Topic: Generators (using yield)
+Topic: PDO Prepared Statements for Secure Database Access
 
-Explanation:  
-Generators allow a function to produce a sequence of values over time without building an entire array in memory.  
-When the function encounters the yield keyword, it returns the yielded value and pauses its execution state.  
-On the next iteration, execution resumes right after the previous yield, preserving local variables and the call stack.  
-This is especially useful for processing large data sets, reading files line‑by‑line, or streaming results from a database.  
-Generators improve performance and reduce memory consumption compared to returning full collections.
+Explanation:
+PDO (PHP Data Objects) provides a consistent interface for accessing many different databases. Using prepared statements separates SQL code from data, which prevents SQL injection attacks. Placeholders are used in the query, and actual values are bound later before execution. PDO also supports error handling via exceptions, making debugging easier. This approach improves both security and performance when the same statement is executed multiple times with different parameters.
 
-Code example (with inline comments):
-
+Code example with comments:
 <?php
-// A generator that yields each line of a text file
-function readLines(string $filePath): Generator
-{
-    $handle = fopen($filePath, 'r');           // Open the file for reading
-    if ($handle === false) {
-        throw new RuntimeException('Cannot open file.');
-    }
+// Enable exceptions for PDO errors
+$options = [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+];
 
-    try {
-        while (($line = fgets($handle)) !== false) {
-            yield rtrim($line, "\r\n");      // Yield the current line (trim line endings)
-        }
-    } finally {
-        fclose($handle);                     // Ensure the file is closed even if iteration stops early
-    }
-}
+// Create a new PDO connection (adjust DSN, username, password as needed)
+$pdo = new PDO('mysql:host=localhost;dbname=example_db;charset=utf8mb4', 'db_user', 'db_pass', $options);
 
-// Using the generator
-foreach (readLines('large_log.txt') as $lineNumber => $text) {
-    // $lineNumber is zero‑based index provided automatically by foreach
-    echo "Line " . ($lineNumber + 1) . ": " . $text . PHP_EOL;
-    // You could add a break condition here to stop early without reading the whole file
-}
+// Prepare an INSERT statement with named placeholders
+$sql = "INSERT INTO users (username, email, password_hash) VALUES (:username, :email, :password_hash)";
+$stmt = $pdo->prepare($sql);
+
+// Sample data to insert
+$data = [
+    ':username'      => 'johndoe',
+    ':email'         => 'johndoe@example.com',
+    ':password_hash' => password_hash('secret123', PASSWORD_DEFAULT),
+];
+
+// Execute the prepared statement with the data array
+$stmt->execute($data);
+
+// Get the ID of the newly inserted row
+$newUserId = $pdo->lastInsertId();
+
+echo "New user inserted with ID: " . $newUserId . PHP_EOL;
 ?>
 */
 
 /* Laravel
-Laravel Service Container & Dependency Injection
+Topic: Laravel Event Broadcasting with Pusher
 
-The Laravel service container is a powerful tool that manages class dependencies and performs automatic resolution. It allows you to bind interfaces to concrete implementations, making your code loosely coupled and easier to test. By type‑hinting dependencies in class constructors, Laravel automatically injects the appropriate objects. This mechanism centralizes configuration and promotes the SOLID principles, especially the Dependency Inversion Principle. Using the container, you can swap implementations without changing the consuming code, which is ideal for mock testing or feature toggles.
+Explanation:  
+Laravel’s broadcasting system lets you push server‑side events to the client in real time.  
+You define an event class, mark it as broadcastable, and Laravel will serialize the payload.  
+In the broadcast configuration you set the driver to “pusher” and supply your Pusher credentials.  
+When the event is dispatched, Laravel sends it to Pusher, which then delivers it to any subscribed listeners via WebSockets.  
+On the front end, Laravel Echo (or any Pusher client) listens on the specified channel and reacts to the incoming data.
 
-Example:
+Code example (app/Events/NewMessage.php):
+<?php
+namespace App\Events;
 
-// app/Contracts/PaymentGateway.php
-namespace App\Contracts;
-interface PaymentGateway {
-    public function charge(float $amount);
-}
+use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PresenceChannel;
+use Illuminate\Broadcasting\PrivateChannel;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Foundation\Events\Dispatchable;
+use Illuminate\Queue\SerializesModels;
 
-// app/Services/StripePaymentGateway.php
-namespace App\Services;
-use App\Contracts\PaymentGateway;
-class StripePaymentGateway implements PaymentGateway {
-    public function charge(float $amount) {
-        // Logic to charge via Stripe API
-        return "Charged {$amount} using Stripe.";
+class NewMessage implements ShouldBroadcast
+{
+    use Dispatchable, InteractsWithSockets, SerializesModels;
+
+    public $message;          // Payload that will be sent to the client
+
+    public function __construct(string $message)
+    {
+        $this->message = $message;   // Store the message when the event is created
+    }
+
+    // Define the channel the event should broadcast on
+    public function broadcastOn()
+    {
+        // Use a private channel named "chat.{roomId}"
+        return new PrivateChannel('chat.1');
+    }
+
+    // Optional: customize the event name that appears on the client
+    public function broadcastAs()
+    {
+        return 'MessageSent';
     }
 }
+?>
 
-// app/Providers/AppServiceProvider.php
-namespace App\Providers;
-use Illuminate\Support\ServiceProvider;
-use App\Contracts\PaymentGateway;
-use App\Services\StripePaymentGateway;
-class AppServiceProvider extends ServiceProvider {
-    public function register() {
-        // Bind the interface to the concrete class
-        $this->app->bind(PaymentGateway::class, StripePaymentGateway::class);
-    }
-}
+Dispatching the event (e.g., in a controller method):
+<?php
+use App\Events\NewMessage;
 
-// app/Http/Controllers/OrderController.php
-namespace App\Http\Controllers;
-use App\Contracts\PaymentGateway;
-use Illuminate\Http\Request;
-class OrderController extends Controller {
-    protected $paymentGateway;
-    // The service container injects the bound implementation automatically
-    public function __construct(PaymentGateway $paymentGateway) {
-        $this->paymentGateway = $paymentGateway;
-    }
-    public function store(Request $request) {
-        $amount = $request->input('total');
-        $result = $this->paymentGateway->charge($amount);
-        return response()->json(['message' => $result]);
-    }
+public function sendMessage(Request $request)
+{
+    $text = $request->input('text');
+
+    // Dispatch the broadcastable event
+    event(new NewMessage($text));
+
+    return response()->json(['status' => 'Message broadcasted']);
 }
+?>
+
+Broadcast configuration (config/broadcasting.php):
+'connections' => [
+    'pusher' => [
+        'driver' => 'pusher',
+        'key' => env('PUSHER_APP_KEY'),
+        'secret' => env('PUSHER_APP_SECRET'),
+        'app_id' => env('PUSHER_APP_ID'),
+        'options' => [
+            'cluster' => env('PUSHER_APP_CLUSTER'),
+            'useTLS' => true,
+        ],
+    ],
+    // other connections...
+],
+
+Client‑side listening with Laravel Echo (resources/js/app.js):
+import Echo from 'laravel-echo';
+window.Pusher = require('pusher-js');
+
+window.Echo = new Echo({
+    broadcaster: 'pusher',
+    key: process.env.MIX_PUSHER_APP_KEY,
+    cluster: process.env.MIX_PUSHER_APP_CLUSTER,
+    forceTLS: true
+});
+
+window.Echo.private('chat.1')
+    .listen('.MessageSent', (e) => {
+        console.log('New message received:', e.message);
+    });
+?>
 */
 
 /* MySQL
-Topic: Recursive Common Table Expressions (CTE) for Hierarchical Queries
+Topic: Common Table Expressions (CTEs) in MySQL  
 
 Explanation:  
-A recursive CTE lets you query hierarchical or tree‑structured data in a single SELECT statement.  
-It consists of an anchor member (the base rows) and a recursive member that repeatedly joins the CTE to the underlying table.  
-MySQL evaluates the recursive member until no new rows are produced, allowing you to walk parent‑child relationships of arbitrary depth.  
-You can limit recursion depth with the MAX_RECURSION_DEPTH option or by adding a termination condition.  
-Recursive CTEs are useful for organizational charts, category trees, bill‑of‑materials, and graph traversals.
+A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
+CTEs improve readability by allowing you to break complex queries into logical building blocks.  
+They support recursion, making it possible to work with hierarchical data such as organization charts or bill‑of‑materials.  
+MySQL introduced support for CTEs starting with version 8.0, using the WITH clause.  
+CTEs are scoped to the statement that defines them and disappear after the statement finishes.  
 
-Code example (employees table: id, name, manager_id):
-
--- Anchor member: start with top‑level employees (no manager)  
-WITH RECURSIVE emp_hierarchy AS (  
-    SELECT  
-        id,  
-        name,  
-        manager_id,  
-        1 AS level   -- root level  
-    FROM employees  
-    WHERE manager_id IS NULL  
-
-    UNION ALL  
-
-    -- Recursive member: attach direct reports to the current hierarchy  
-    SELECT  
-        e.id,  
-        e.name,  
-        e.manager_id,  
-        eh.level + 1 AS level   -- increment depth  
-    FROM employees e  
-    JOIN emp_hierarchy eh ON e.manager_id = eh.id  
+Code example with comments:  
+-- Define a CTE named "dept_sales" that aggregates total sales per department  
+WITH dept_sales AS (  
+    SELECT d.department_id, d.name AS department_name, SUM(s.amount) AS total_sales  
+    FROM departments d  
+    JOIN sales s ON d.department_id = s.department_id  
+    GROUP BY d.department_id, d.name  
 )  
-SELECT  
-    id, name, manager_id, level  
-FROM emp_hierarchy  
-ORDER BY level, manager_id;   -- show hierarchy ordered by depth and manager  
+-- Use the CTE to list departments whose sales exceed $100,000, ordering by highest sales first  
+SELECT department_id, department_name, total_sales  
+FROM dept_sales  
+WHERE total_sales > 100000  
+ORDER BY total_sales DESC;  
 */
 
 /* JavaScript
-Topic: Closures in JavaScript  
+Topic: JavaScript Closures  
 
 Explanation:  
-- A closure is a function that retains access to its lexical environment even after the outer function has finished executing.  
-- This means the inner function can read and modify variables declared in the outer scope.  
-- Closures are created every time a function is created, allowing private state and data encapsulation.  
-- They are widely used for factories, event handlers, and maintaining state between calls.  
-- Understanding closures helps avoid common pitfalls such as unintentionally sharing mutable state.
+A closure is a function that retains access to its lexical scope even when that function is executed outside of its original context.  
+It allows inner functions to reference variables declared in an outer function after the outer function has finished running.  
+Closures are created every time a function is defined, enabling data encapsulation and private state.  
+They are heavily used for module patterns, callbacks, and functional programming techniques.  
+Understanding closures helps avoid common bugs related to variable scope and asynchronous code.  
 
-Code example with comments:  
-function makeCounter() {  
-    let count = 0;                     // private variable, not accessible from outside  
-    return function() {                // inner function forms a closure over count  
-        // each call increments and returns the current count  
-        count++;  
-        return count;  
+Code Example:  
+function createCounter() {                // outer function creates a private variable  
+    let count = 0;                        // this variable is captured by the inner function  
+
+    return function increment() {        // inner function forms a closure over `count`  
+        count++;                         // modifies the private variable  
+        console.log('Current count:', count);  
     };  
 }  
 
-const counter = makeCounter();          // counter now holds the closure  
-console.log(counter()); // 1  
-console.log(counter()); // 2  
-console.log(counter()); // 3   (the private count variable persists across calls)
+const counterA = createCounter(); // each call gets its own independent `count`  
+const counterB = createCounter();  
+
+counterA(); // Current count: 1  
+counterA(); // Current count: 2  
+counterB(); // Current count: 1   (separate closure)  
 */
 
 /* AI
-Topic: Prompt Engineering for Few‑Shot Text Classification with OpenAI’s Chat Completion API  
+Topic: Few‑Shot Prompt Engineering for Large Language Models  
 
 Explanation:  
-Few‑shot prompting lets you teach a language model a new classification task by providing a handful of labeled examples directly in the prompt. By carefully formatting the prompt (e.g., using a consistent “Input → Output” pattern), the model can infer the desired mapping without any fine‑tuning. This approach is rapid, requires no additional training data, and works well for tasks where you have only a few examples. The key is to keep the examples clear, maintain the same style for all, and include an explicit instruction that the model should return only the label. Below is a Python snippet that builds such a prompt and calls the OpenAI API to classify new sentences.
+Few‑shot prompting supplies a language model with a small number of example input‑output pairs inside the prompt, guiding it to produce the desired format or style without fine‑tuning.  
+It works well when the task is too specific for zero‑shot prompting but you lack enough data for full training.  
+By carefully selecting diverse examples, you can steer the model toward consistent, high‑quality responses.  
+The technique is model‑agnostic and can be applied to any API that accepts a text prompt.  
+When using an API like OpenAI’s, you embed the examples directly in the "messages" or "prompt" field and let the model generate the next completion.
 
-```python
+Code Example:
 import os
+import json
 import openai
 
-# Load your OpenAI API key from an environment variable
+# Load your API key from an environment variable
 openai.api_key = os.getenv("OPENAI_API_KEY")
 
-def build_few_shot_prompt(examples, new_input):
+# Define a few‑shot prompt: a brief instruction followed by example Q&A pairs
+few_shot_prompt = """You are an assistant that converts natural‑language math questions into Python code.
+
+Q: What is the sum of the first 10 integers?
+A:
+def sum_first_n(n):
+    return sum(range(1, n+1))
+print(sum_first_n(10))
+
+Q: How many prime numbers are less than 50?
+A:
+def is_prime(x):
+    if x < 2:
+        return False
+    for i in range(2, int(x**0.5) + 1):
+        if x % i == 0:
+            return False
+    return True
+print(len([i for i in range(2, 50) if is_prime(i)]))
+
+Q: {question}
+A:"""
+
+def generate_code(question: str) -> str:
     """
-    Construct a prompt for few‑shot classification.
-    Each example is a tuple (text, label).
-    The prompt follows the pattern:
-    Text: <text>
-    Sentiment: <label>
+    Sends the few‑shot prompt with the user's question to the LLM
+    and returns the generated Python code as a string.
     """
-    prompt = "Classify the sentiment of the following sentences as Positive, Negative, or Neutral.\n\n"
-    for text, label in examples:
-        prompt += f"Text: {text}\nSentiment: {label}\n\n"
-    prompt += f"Text: {new_input}\nSentiment:"
-    return prompt
+    prompt = few_shot_prompt.format(question=question)
 
-# Few‑shot examples (you can adjust or add more)
-few_shot_examples = [
-    ("I love this product, it works great!", "Positive"),
-    ("The service was terrible and slow.", "Negative"),
-    ("It arrived on time, nothing special.", "Neutral")
-]
+    response = openai.Completion.create(
+        model="text-davinci-003",          # or any other compatible model
+        prompt=prompt,
+        max_tokens=250,
+        temperature=0.0,                  # deterministic output for code
+        stop=["Q:", "A:"],                 # stop after the code block
+    )
+    # The model returns the completion after "A:"; strip leading whitespace
+    return response.choices[0].text.lstrip()
 
-# New sentence to classify
-new_sentence = "The movie was okay, not the best but not the worst."
-
-# Build the prompt
-prompt_text = build_few_shot_prompt(few_shot_examples, new_sentence)
-
-# Call the Chat Completion endpoint with a system prompt that enforces a short answer
-response = openai.ChatCompletion.create(
-    model="gpt-4o-mini",
-    messages=[
-        {"role": "system", "content": "You are a concise classifier. Respond with only the label."},
-        {"role": "user", "content": prompt_text}
-    ],
-    temperature=0.0,   # deterministic output
-    max_tokens=5       # enough for a single word label
-)
-
-# Extract and print the predicted label
-predicted_label = response.choices[0].message.content.strip()
-print(f"Predicted Sentiment: {predicted_label}")
-```
+# Example usage
+user_question = "Calculate the factorial of 7 using recursion."
+generated_code = generate_code(user_question)
+print("Generated code:\n", generated_code)
 */
 
