@@ -1,270 +1,247 @@
 <?php
-// 2026-12-09 13:19:22
+// 2026-12-10 15:44:43
 
 /* PHP
-PHP Topic: Magic Methods – __call and __callStatic  
+Topic: Prepared Statements with PDO
 
-Explanation:  
-- Magic methods are special functions that PHP invokes automatically in certain situations.  
-- __call is triggered when an object tries to call an inaccessible or undefined instance method.  
-- __callStatic works the same way but for static method calls.  
-- These methods receive the name of the called method and an array of arguments, allowing you to handle dynamic behavior, log calls, or implement method forwarding.  
-- Using them can simplify APIs that need flexible method names or provide a proxy to other objects.  
+Explanation:
+Prepared statements separate SQL code from its data, which prevents SQL injection attacks. PDO (PHP Data Objects) provides a consistent interface for working with many database systems. When a statement is prepared, the database parses and compiles it once, then you can execute it repeatedly with different parameters. Binding values can be done by position or by name, improving readability. Errors are handled via exceptions, making debugging easier and code more robust.
 
-Code example (with inline comments):
+Code example:
 <?php
-class ApiProxy {
-    // Store a reference to the real service object
-    private $service;
+// Enable exceptions for PDO errors
+$dsn = 'mysql:host=localhost;dbname=testdb;charset=utf8mb4';
+$username = 'dbuser';
+$password = 'dbpass';
 
-    public function __construct($service) {
-        $this->service = $service;
-    }
-
-    // Handle undefined instance method calls
-    public function __call($name, $arguments) {
-        // Forward the call to the service object if the method exists there
-        if (method_exists($this->service, $name)) {
-            return call_user_func_array([$this->service, $name], $arguments);
-        }
-        // Otherwise, you could throw an exception or log the attempt
-        throw new BadMethodCallException("Method $name does not exist.");
-    }
-
-    // Handle undefined static method calls
-    public static function __callStatic($name, $arguments) {
-        // For static forwarding, you might have a static service instance
-        // Here we simply log the call for demonstration
-        echo "Static call to $name with arguments: " . implode(', ', $arguments) . PHP_EOL;
-    }
+try {
+    $pdo = new PDO($dsn, $username, $password, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
+    ]);
+} catch (PDOException $e) {
+    die('Connection failed: ' . $e->getMessage());
 }
 
-// Example service class with a real method
-class RealService {
-    public function fetchData($id) {
-        return "Data for ID $id";
-    }
+// SQL with named placeholders
+$sql = 'INSERT INTO users (username, email, created_at) VALUES (:username, :email, :created_at)';
+
+// Prepare the statement once
+$stmt = $pdo->prepare($sql);
+
+// Data to insert
+$data = [
+    ':username'   => 'alice',
+    ':email'      => 'alice@example.com',
+    ':created_at' => date('Y-m-d H:i:s')
+];
+
+// Execute with bound values
+try {
+    $stmt->execute($data);
+    echo 'User inserted with ID: ' . $pdo->lastInsertId();
+} catch (PDOException $e) {
+    echo 'Insert failed: ' . $e->getMessage();
 }
-
-// Using the proxy
-$proxy = new ApiProxy(new RealService());
-
-// Calls an undefined method on $proxy, which is forwarded to RealService
-echo $proxy->fetchData(42) . PHP_EOL;   // Outputs: Data for ID 42
-
-// Calls an undefined static method on ApiProxy
-ApiProxy::logAction('save', 123);       // Outputs: Static call to logAction with arguments: save, 123
 ?>
 */
 
 /* Laravel
-Topic: Laravel Service Container and Automatic Dependency Injection  
+Topic: Laravel Event Broadcasting with Pusher
 
 Explanation:  
-The Laravel service container is a powerful tool that manages class dependencies and performs dependency injection automatically. It resolves objects by reading type hints in constructors or method signatures, allowing you to inject services without manually creating them. By binding interfaces to concrete implementations, you can swap out implementations without changing the consuming code. The container also supports contextual binding, giving you fine‑grained control over which implementation is provided in different situations. Using the container improves testability, as you can mock dependencies during unit tests.
+Event broadcasting lets you push server‑side events to the client in real time, enabling features like live notifications, chat, and dashboards. Laravel provides a clean API to broadcast events over drivers such as Pusher, Ably, or a self‑hosted WebSocket server. By implementing the ShouldBroadcast interface on an event class, Laravel automatically serialises the data and sends it to the configured broadcaster. The client can listen for these events using Laravel Echo, which abstracts the underlying WebSocket implementation. This approach decouples the event generation from the front‑end handling and scales well with multiple listeners.
 
-Code example (Controller, Service Interface, Service Implementation, and Service Provider binding):
+Code example (PHP and JavaScript with comments):
 
+// app/Events/MessageSent.php
 <?php
+namespace App\Events;
 
-namespace App\Http\Controllers;
+use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PresenceChannel;   // use PresenceChannel for private presence
+use Illuminate\Broadcasting\PrivateChannel;    // use PrivateChannel for private events
+use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Foundation\Events\Dispatchable;
+use Illuminate\Queue\SerializesModels;
 
-use App\Services\PaymentGatewayInterface;
-use Illuminate\Http\Request;
-
-class OrderController extends Controller
+class MessageSent implements ShouldBroadcast
 {
-    protected $paymentGateway;
+    use Dispatchable, InteractsWithSockets, SerializesModels;
 
-    // The container automatically injects the concrete class bound to PaymentGatewayInterface
-    public function __construct(PaymentGatewayInterface $paymentGateway)
+    public $message;   // data that will be sent to the client
+
+    public function __construct($message)
     {
-        $this->paymentGateway = $paymentGateway;
+        $this->message = $message;
     }
 
-    public function store(Request $request)
+    // Define the channel the event should broadcast on
+    public function broadcastOn()
     {
-        $orderData = $request->all();
+        // broadcasting on a private channel named 'chat.{roomId}'
+        return new PrivateChannel('chat.1');
+    }
 
-        // Use the injected payment gateway to process the payment
-        $this->paymentGateway->charge($orderData['amount']);
-
-        // Further order handling logic...
-        return response()->json(['status' => 'order placed']);
+    // Optionally customize the event name received on the client
+    public function broadcastAs()
+    {
+        return 'MessageSent';
     }
 }
 
-// --------------------------------------------------
+// routes/web.php (triggering the event)
+use App\Events\MessageSent;
+use Illuminate\Support\Facades\Route;
 
-namespace App\Services;
+Route::post('/send-message', function () {
+    $content = request('content');
+    // Dispatch the event; Laravel will broadcast it automatically
+    broadcast(new MessageSent($content));
+    return response()->json(['status' => 'Message broadcasted']);
+});
 
-interface PaymentGatewayInterface
-{
-    public function charge(float $amount);
-}
+// resources/js/bootstrap.js (Laravel Echo setup)
+import Echo from 'laravel-echo';
+import Pusher from 'pusher-js';
 
-// --------------------------------------------------
+// Initialize Echo with Pusher credentials from .env
+window.Echo = new Echo({
+    broadcaster: 'pusher',
+    key: process.env.MIX_PUSHER_APP_KEY,
+    cluster: process.env.MIX_PUSHER_APP_CLUSTER,
+    forceTLS: true
+});
 
-namespace App\Services;
+// resources/js/app.js (listening for the event)
+window.Echo.private('chat.1')
+    .listen('.MessageSent', (e) => {
+        console.log('New message received:', e.message);
+        // Update the UI, e.g., prepend the message to a chat window
+    });
 
-class StripePaymentGateway implements PaymentGatewayInterface
-{
-    // Implementation for Stripe payment processing
-    public function charge(float $amount)
-    {
-        // Here you would call Stripe's SDK to create a charge
-        // For demonstration, we'll just log the amount
-        logger()->info("Charging \${$amount} via Stripe");
-    }
-}
+// .env (relevant Pusher settings)
+PUSHER_APP_ID=your-app-id
+PUSHER_APP_KEY=your-app-key
+PUSHER_APP_SECRET=your-app-secret
+PUSHER_APP_CLUSTER=mt1
+BROADCAST_DRIVER=pusher
 
-// --------------------------------------------------
-
-namespace App\Providers;
-
-use Illuminate\Support\ServiceProvider;
-use App\Services\PaymentGatewayInterface;
-use App\Services\StripePaymentGateway;
-
-class PaymentServiceProvider extends ServiceProvider
-{
-    public function register()
-    {
-        // Bind the interface to the concrete implementation in the container
-        $this->app->bind(PaymentGatewayInterface::class, StripePaymentGateway::class);
-    }
-
-    public function boot()
-    {
-        // No boot logic required for this simple binding
-    }
-}
-
-?>
+// config/broadcasting.php (ensure the pusher driver is configured)
+'pusher' => [
+    'driver' => 'pusher',
+    'key' => env('PUSHER_APP_KEY'),
+    'secret' => env('PUSHER_APP_SECRET'),
+    'app_id' => env('PUSHER_APP_ID'),
+    'options' => [
+        'cluster' => env('PUSHER_APP_CLUSTER'),
+        'useTLS' => true,
+    ],
+],
 */
 
 /* MySQL
-Topic: Common Table Expressions (CTEs) and Recursive Queries in MySQL
+Topic: MySQL Stored Procedures with IN, OUT, and INOUT Parameters
 
 Explanation:  
-A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
-CTEs improve readability by allowing you to break complex queries into logical building blocks.  
-MySQL supports both non‑recursive and recursive CTEs, the latter being useful for hierarchical or tree‑structured data.  
-Recursive CTEs consist of an anchor member (the base case) and a recursive member that references the CTE itself.  
-The recursion stops when the recursive member returns zero rows, preventing infinite loops.
+Stored procedures are reusable SQL code blocks that can encapsulate complex logic on the server side.  
+They can accept input values (IN), return values (OUT), or both modify and return values (INOUT).  
+Using parameters makes procedures flexible, allowing the same routine to work with different data.  
+Procedures improve performance by reducing client‑server round trips, because multiple statements run in a single call.  
+They also enhance security by limiting direct table access; users can be granted EXECUTE rights without exposing underlying tables.
 
-Code example (with comments):
--- Create a simple employees table representing a manager‑employee hierarchy
-CREATE TABLE employees (
-    emp_id   INT PRIMARY KEY,
-    emp_name VARCHAR(50) NOT NULL,
-    manager_id INT NULL   -- NULL indicates top‑level manager
-);
-
--- Insert sample data
-INSERT INTO employees (emp_id, emp_name, manager_id) VALUES
-(1, 'Alice', NULL),   -- CEO
-(2, 'Bob', 1),        -- reports to Alice
-(3, 'Carol', 1),      -- reports to Alice
-(4, 'Dave', 2),       -- reports to Bob
-(5, 'Eve', 2),        -- reports to Bob
-(6, 'Frank', 3);      -- reports to Carol
-
--- Recursive CTE to retrieve the full reporting chain for a given employee (e.g., Eve)
-WITH RECURSIVE reporting_chain AS (
-    -- Anchor member: start with the selected employee
-    SELECT emp_id, emp_name, manager_id, 0 AS level
-    FROM employees
-    WHERE emp_name = 'Eve'
-    
-    UNION ALL
-    
-    -- Recursive member: join back to the manager of the current row
-    SELECT e.emp_id, e.emp_name, e.manager_id, rc.level + 1
-    FROM employees e
-    JOIN reporting_chain rc ON e.emp_id = rc.manager_id
+Code example with comments:
+CREATE PROCEDURE GetEmployeeStats (
+    IN  p_department_id INT,          -- input: department to analyze
+    OUT p_total_salary   DECIMAL(10,2), -- output: total salary of the department
+    INOUT p_employee_count INT        -- input/output: initial count, returns final count
 )
-SELECT emp_id, emp_name, manager_id, level
-FROM reporting_chain
-ORDER BY level;
+BEGIN
+    -- Calculate total salary for the given department
+    SELECT SUM(salary) INTO p_total_salary
+    FROM employees
+    WHERE department_id = p_department_id;
 
--- The result shows Eve (level 0), her manager Bob (level 1), and Bob's manager Alice (level 2) 
+    -- Count employees in the department, add to the incoming count
+    SELECT COUNT(*) INTO p_employee_count
+    FROM employees
+    WHERE department_id = p_department_id;
+
+    -- If the input count was NULL, set it to the calculated count
+    IF p_employee_count IS NULL THEN
+        SET p_employee_count = 0;
+    END IF;
+END;
+
+-- Example of calling the procedure
+SET @dept_id = 3;
+SET @total_sal = 0;
+SET @emp_cnt = 5;   -- starting count, will be overwritten
+CALL GetEmployeeStats(@dept_id, @total_sal, @emp_cnt);
+SELECT @total_sal AS TotalSalary, @emp_cnt AS EmployeeCount;
 */
 
 /* JavaScript
-Topic: Closures in JavaScript  
+Topic: Closures in JavaScript
 
 Explanation:  
-- A closure is created when an inner function retains access to variables defined in its outer (enclosing) function even after that outer function has finished executing.  
-- This mechanism enables data privacy, allowing you to expose only the functionality you want while keeping internal state hidden.  
-- Closures capture the lexical environment at the time the inner function is defined, not when it is called.  
-- They are fundamental for patterns like function factories, memoization, and module design.  
-- Understanding closures helps avoid common pitfalls such as unintended shared state in loops.  
+A closure is a function that retains access to the variables of its outer (enclosing) function even after that outer function has finished executing. This happens because the inner function forms a lexical binding to the variables in its surrounding scope. Closures are useful for data privacy, creating function factories, and preserving state between calls without using global variables. They enable patterns such as memoization, partial application, and the module pattern. Understanding closures helps you write more modular and maintainable code.
 
-Code example (with comments):  
+Code example with comments:  
 
-function makeCounter(start) {                     // outer function, receives initial value  
-    let count = start;                           // variable that will be closed over  
+function makeCounter() {                     // outer function creates a private variable
+    let count = 0;                           // this variable is scoped to makeCounter
+    return function() {                     // inner function forms a closure over count
+        count += 1;                          // modifies the captured variable
+        console.log('Current count:', count);
+    };
+}
 
-    return function() {                          // inner function that forms the closure  
-        count += 1;                               // can read and modify 'count'  
-        console.log(count);                      // side‑effect to show current count  
-    };                                            // the returned function retains access to 'count'  
-}                                                // end of makeCounter  
+const counterA = makeCounter();   // each call to makeCounter gets its own closure
+const counterB = makeCounter();
 
-const counterA = makeCounter(5);  // creates a new closure with its own 'count'  
-counterA();                       // prints 6  
-counterA();                       // prints 7  
-
-const counterB = makeCounter(10); // separate closure, independent 'count'  
-counterB();                       // prints 11  
-counterA();                       // prints 8 (counterA's state is unchanged by counterB)
+counterA(); // Current count: 1
+counterA(); // Current count: 2
+counterB(); // Current count: 1   (separate closure, independent state)
 */
 
 /* AI
-Topic: Prompt Engineering for Few‑Shot Learning with GPT‑4
+Topic Name: Few-Shot Prompt Engineering with OpenAI Chat Completion API  
 
 Explanation:  
-Few‑shot prompting lets you give a language model a handful of examples to define the task, without needing to fine‑tune it. By carefully crafting the prompt layout—using clear delimiters, consistent formatting, and explicit instructions—you can guide GPT‑4 to produce accurate, on‑topic outputs even for complex tasks such as data extraction or code generation. The order of examples matters: start with the simplest case and gradually increase difficulty. Including a short “instruction” line before the examples helps the model understand the intended behavior. Finally, always terminate the prompt with a clear cue (e.g., “Answer:”) so the model knows where to generate its response.
+Few-shot prompting supplies the model with a small number of example interactions to shape its behavior without fine‑tuning. By presenting a clear pattern—question, answer pairs—the model can infer the desired format and style for new inputs. This technique is especially useful for tasks like text classification, data extraction, or generating code snippets where the required output follows a predictable template. The approach reduces the need for large training datasets and can be adjusted on the fly by swapping examples. It works well with the Chat Completion endpoint, which expects a list of messages with designated roles.
 
-Code example (Python with OpenAI API, comments included):
+Code Example (Python, using the openai library):  
 
-import os
-import openai
+import os  
+import openai  
 
-# Load your OpenAI API key from an environment variable
-openai.api_key = os.getenv("OPENAI_API_KEY")
+# Load your API key from an environment variable or directly set it here  
+openai.api_key = os.getenv("OPENAI_API_KEY")  
 
-def generate_answer(user_query):
-    # Define a few‑shot prompt with clear delimiters and a final cue
-    prompt = (
-        "You are an expert assistant that extracts the main action verb from a user request.\n\n"
-        "Example 1:\n"
-        "User: \"Can you schedule a meeting for tomorrow?\"\n"
-        "Answer: schedule\n\n"
-        "Example 2:\n"
-        "User: \"Please turn off the lights in the conference room.\"\n"
-        "Answer: turn off\n\n"
-        "Now respond to the following request.\n"
-        f"User: \"{user_query}\"\n"
-        "Answer:"
-    )
+# Define a few-shot prompt as a sequence of messages  
+few_shot_messages = [  
+    {"role": "system", "content": "You are a helpful assistant that extracts product names and prices from user queries."},  
+    {"role": "user", "content": "I need the price of the iPhone 14."},  
+    {"role": "assistant", "content": "Product: iPhone 14\nPrice: $799"},  
+    {"role": "user", "content": "How much does a Samsung Galaxy S23 cost?"},  
+    {"role": "assistant", "content": "Product: Samsung Galaxy S23\nPrice: $749"}  
+]  
 
-    # Call the GPT‑4 model with the constructed prompt
-    response = openai.ChatCompletion.create(
-        model="gpt-4o-mini",          # lightweight GPT‑4 variant
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.0,               # deterministic output for extraction tasks
-        max_tokens=10
-    )
-    # Extract the generated answer text
-    answer = response.choices[0].message.content.strip()
-    return answer
+# New user query that follows the same pattern  
+new_query = {"role": "user", "content": "What is the price of a MacBook Pro 16-inch?"}  
 
-# Example usage
-if __name__ == "__main__":
-    query = "Could you generate a summary of the meeting notes?"
-    verb = generate_answer(query)
-    print(f"Extracted verb: {verb}")
+# Combine the few-shot examples with the new query  
+messages = few_shot_messages + [new_query]  
+
+# Call the Chat Completion API  
+response = openai.ChatCompletion.create(  
+    model="gpt-4o-mini",          # Choose a model that supports chat format  
+    messages=messages,  
+    temperature=0.0               # Deterministic output for extraction tasks  
+)  
+
+# Print the assistant's answer  
+print(response.choices[0].message["content"])  
 */
 
