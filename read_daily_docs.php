@@ -1,247 +1,288 @@
 <?php
-// 2026-12-10 15:44:43
+// 2026-12-11 16:55:19
 
 /* PHP
-Topic: Prepared Statements with PDO
+Topic: PHP Generators
 
-Explanation:
-Prepared statements separate SQL code from its data, which prevents SQL injection attacks. PDO (PHP Data Objects) provides a consistent interface for working with many database systems. When a statement is prepared, the database parses and compiles it once, then you can execute it repeatedly with different parameters. Binding values can be done by position or by name, improving readability. Errors are handled via exceptions, making debugging easier and code more robust.
+Explanation:  
+Generators allow you to create iterators without building an entire class that implements the Iterator interface.  
+They use the yield keyword to return values one at a time, preserving the function’s state between calls.  
+This approach reduces memory usage when working with large data sets because only a single value is kept in memory at any moment.  
+Generators are especially useful for reading large files, streaming database results, or implementing infinite sequences.  
+They can also receive input via send() and be closed early with return or throw() for more advanced control flows.
 
 Code example:
 <?php
-// Enable exceptions for PDO errors
-$dsn = 'mysql:host=localhost;dbname=testdb;charset=utf8mb4';
-$username = 'dbuser';
-$password = 'dbpass';
-
-try {
-    $pdo = new PDO($dsn, $username, $password, [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION
-    ]);
-} catch (PDOException $e) {
-    die('Connection failed: ' . $e->getMessage());
+// A simple generator that yields the squares of numbers from 1 to $limit
+function squareNumbers(int $limit): Generator {
+    for ($i = 1; $i <= $limit; $i++) {
+        // yield returns the current value and pauses execution
+        yield $i => $i * $i;
+    }
 }
 
-// SQL with named placeholders
-$sql = 'INSERT INTO users (username, email, created_at) VALUES (:username, :email, :created_at)';
+// Using the generator
+foreach (squareNumbers(5) as $number => $square) {
+    // The loop receives each key/value pair without loading all at once
+    echo "Number {$number} squared is {$square}\n";
+}
 
-// Prepare the statement once
-$stmt = $pdo->prepare($sql);
-
-// Data to insert
-$data = [
-    ':username'   => 'alice',
-    ':email'      => 'alice@example.com',
-    ':created_at' => date('Y-m-d H:i:s')
-];
-
-// Execute with bound values
-try {
-    $stmt->execute($data);
-    echo 'User inserted with ID: ' . $pdo->lastInsertId();
-} catch (PDOException $e) {
-    echo 'Insert failed: ' . $e->getMessage();
+// Demonstrating early termination to save resources
+$gen = squareNumbers(1000000);
+foreach ($gen as $num => $sq) {
+    if ($num > 3) {
+        // Stop after the first three results
+        break;
+    }
+    echo "Num {$num}, Square {$sq}\n";
 }
 ?>
 */
 
 /* Laravel
-Topic: Laravel Event Broadcasting with Pusher
+Topic: Laravel Form Request Validation  
 
 Explanation:  
-Event broadcasting lets you push server‑side events to the client in real time, enabling features like live notifications, chat, and dashboards. Laravel provides a clean API to broadcast events over drivers such as Pusher, Ably, or a self‑hosted WebSocket server. By implementing the ShouldBroadcast interface on an event class, Laravel automatically serialises the data and sends it to the configured broadcaster. The client can listen for these events using Laravel Echo, which abstracts the underlying WebSocket implementation. This approach decouples the event generation from the front‑end handling and scales well with multiple listeners.
+Form Request Validation separates validation logic from controller methods, keeping them clean and focused on handling the request.  
+You generate a custom request class that defines authorization rules and validation rules for incoming data.  
+When the request class is type‑hinted in a controller method, Laravel automatically validates the request before the method runs.  
+If validation fails, Laravel redirects back with error messages, while a successful validation provides a validated data array.  
+Using Form Requests also allows you to centralize custom messages, attribute names, and even conditional validation logic.  
 
-Code example (PHP and JavaScript with comments):
+Code example:  
 
-// app/Events/MessageSent.php
 <?php
-namespace App\Events;
 
-use Illuminate\Broadcasting\Channel;
-use Illuminate\Broadcasting\InteractsWithSockets;
-use Illuminate\Broadcasting\PresenceChannel;   // use PresenceChannel for private presence
-use Illuminate\Broadcasting\PrivateChannel;    // use PrivateChannel for private events
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
-use Illuminate\Foundation\Events\Dispatchable;
-use Illuminate\Queue\SerializesModels;
+namespace App\Http\Requests;
 
-class MessageSent implements ShouldBroadcast
+use Illuminate\Foundation\Http\FormRequest;
+
+// This class handles validation for creating a new blog post
+class StorePostRequest extends FormRequest
 {
-    use Dispatchable, InteractsWithSockets, SerializesModels;
-
-    public $message;   // data that will be sent to the client
-
-    public function __construct($message)
+    // Determine if the user is authorized to make this request
+    public function authorize()
     {
-        $this->message = $message;
+        // You can add any permission checks here; true allows all authenticated users
+        return auth()->check();
     }
 
-    // Define the channel the event should broadcast on
-    public function broadcastOn()
+    // Define the validation rules that apply to the request data
+    public function rules()
     {
-        // broadcasting on a private channel named 'chat.{roomId}'
-        return new PrivateChannel('chat.1');
+        return [
+            'title'   => 'required|string|max:255',
+            'body'    => 'required|string',
+            'tags'    => 'array',
+            'tags.*'  => 'integer|exists:tags,id',
+        ];
     }
 
-    // Optionally customize the event name received on the client
-    public function broadcastAs()
+    // Optional: customize error messages for specific fields
+    public function messages()
     {
-        return 'MessageSent';
+        return [
+            'title.required' => 'A title is required for the post.',
+            'body.required'  => 'Please provide the body content.',
+        ];
     }
 }
 
-// routes/web.php (triggering the event)
-use App\Events\MessageSent;
-use Illuminate\Support\Facades\Route;
+// In a controller you type‑hint the request to trigger validation automatically
+namespace App\Http\Controllers;
 
-Route::post('/send-message', function () {
-    $content = request('content');
-    // Dispatch the event; Laravel will broadcast it automatically
-    broadcast(new MessageSent($content));
-    return response()->json(['status' => 'Message broadcasted']);
-});
+use App\Http\Requests\StorePostRequest;
+use App\Models\Post;
 
-// resources/js/bootstrap.js (Laravel Echo setup)
-import Echo from 'laravel-echo';
-import Pusher from 'pusher-js';
+class PostController extends Controller
+{
+    // Store a new blog post
+    public function store(StorePostRequest $request)
+    {
+        // At this point the request has already been validated
+        $validated = $request->validated(); // returns only the validated fields
 
-// Initialize Echo with Pusher credentials from .env
-window.Echo = new Echo({
-    broadcaster: 'pusher',
-    key: process.env.MIX_PUSHER_APP_KEY,
-    cluster: process.env.MIX_PUSHER_APP_CLUSTER,
-    forceTLS: true
-});
+        // Create the post using mass assignment
+        $post = Post::create([
+            'title' => $validated['title'],
+            'body'  => $validated['body'],
+            'user_id' => auth()->id(),
+        ]);
 
-// resources/js/app.js (listening for the event)
-window.Echo.private('chat.1')
-    .listen('.MessageSent', (e) => {
-        console.log('New message received:', e.message);
-        // Update the UI, e.g., prepend the message to a chat window
-    });
+        // Sync tags if they were provided
+        if (isset($validated['tags'])) {
+            $post->tags()->sync($validated['tags']);
+        }
 
-// .env (relevant Pusher settings)
-PUSHER_APP_ID=your-app-id
-PUSHER_APP_KEY=your-app-key
-PUSHER_APP_SECRET=your-app-secret
-PUSHER_APP_CLUSTER=mt1
-BROADCAST_DRIVER=pusher
-
-// config/broadcasting.php (ensure the pusher driver is configured)
-'pusher' => [
-    'driver' => 'pusher',
-    'key' => env('PUSHER_APP_KEY'),
-    'secret' => env('PUSHER_APP_SECRET'),
-    'app_id' => env('PUSHER_APP_ID'),
-    'options' => [
-        'cluster' => env('PUSHER_APP_CLUSTER'),
-        'useTLS' => true,
-    ],
-],
+        // Redirect or return response
+        return redirect()->route('posts.show', $post)->with('status', 'Post created successfully!');
+    }
+}
 */
 
 /* MySQL
-Topic: MySQL Stored Procedures with IN, OUT, and INOUT Parameters
+Topic: Common Table Expressions (CTEs) and Recursive Queries
 
-Explanation:  
-Stored procedures are reusable SQL code blocks that can encapsulate complex logic on the server side.  
-They can accept input values (IN), return values (OUT), or both modify and return values (INOUT).  
-Using parameters makes procedures flexible, allowing the same routine to work with different data.  
-Procedures improve performance by reducing client‑server round trips, because multiple statements run in a single call.  
-They also enhance security by limiting direct table access; users can be granted EXECUTE rights without exposing underlying tables.
+Explanation:
+A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
+CTEs are defined using the WITH clause and improve query readability by breaking complex logic into named subqueries.  
+Recursive CTEs allow you to query hierarchical data such as organizational charts, bill‑of‑materials, or date ranges.  
+The recursive part consists of an anchor member (the base case) and a recursive member that references the CTE itself.  
+A UNION ALL (or UNION) combines the anchor and recursive results, and the recursion stops when the recursive member returns no rows.  
 
-Code example with comments:
-CREATE PROCEDURE GetEmployeeStats (
-    IN  p_department_id INT,          -- input: department to analyze
-    OUT p_total_salary   DECIMAL(10,2), -- output: total salary of the department
-    INOUT p_employee_count INT        -- input/output: initial count, returns final count
+Code Example (MySQL 8.0+):
+
+-- Create a sample table to hold employee hierarchy
+CREATE TABLE employees (
+    emp_id INT PRIMARY KEY,
+    name VARCHAR(50),
+    manager_id INT NULL   -- NULL for top‑level manager
+);
+
+-- Insert sample data
+INSERT INTO employees (emp_id, name, manager_id) VALUES
+(1, 'Alice', NULL),      -- CEO
+(2, 'Bob', 1),
+(3, 'Carol', 1),
+(4, 'Dave', 2),
+(5, 'Eve', 2),
+(6, 'Frank', 3);
+
+-- Recursive CTE to list each employee with their chain of managers
+WITH RECURSIVE emp_hierarchy AS (
+    -- Anchor member: start with top‑level employees (no manager)
+    SELECT emp_id,
+           name,
+           manager_id,
+           CAST(name AS CHAR(200)) AS path,
+           0 AS level
+    FROM employees
+    WHERE manager_id IS NULL
+
+    UNION ALL
+
+    -- Recursive member: join employees to their managers
+    SELECT e.emp_id,
+           e.name,
+           e.manager_id,
+           CONCAT(h.path, ' -> ', e.name) AS path,
+           h.level + 1 AS level
+    FROM employees e
+    JOIN emp_hierarchy h ON e.manager_id = h.emp_id
 )
-BEGIN
-    -- Calculate total salary for the given department
-    SELECT SUM(salary) INTO p_total_salary
-    FROM employees
-    WHERE department_id = p_department_id;
-
-    -- Count employees in the department, add to the incoming count
-    SELECT COUNT(*) INTO p_employee_count
-    FROM employees
-    WHERE department_id = p_department_id;
-
-    -- If the input count was NULL, set it to the calculated count
-    IF p_employee_count IS NULL THEN
-        SET p_employee_count = 0;
-    END IF;
-END;
-
--- Example of calling the procedure
-SET @dept_id = 3;
-SET @total_sal = 0;
-SET @emp_cnt = 5;   -- starting count, will be overwritten
-CALL GetEmployeeStats(@dept_id, @total_sal, @emp_cnt);
-SELECT @total_sal AS TotalSalary, @emp_cnt AS EmployeeCount;
+SELECT emp_id,
+       name,
+       manager_id,
+       path,
+       level
+FROM emp_hierarchy
+ORDER BY level, emp_id;
 */
 
 /* JavaScript
 Topic: Closures in JavaScript
 
-Explanation:  
-A closure is a function that retains access to the variables of its outer (enclosing) function even after that outer function has finished executing. This happens because the inner function forms a lexical binding to the variables in its surrounding scope. Closures are useful for data privacy, creating function factories, and preserving state between calls without using global variables. They enable patterns such as memoization, partial application, and the module pattern. Understanding closures helps you write more modular and maintainable code.
+Explanation:
+A closure is created when an inner function accesses variables from its outer (enclosing) function after the outer function has finished executing.  
+The inner function retains a reference to the outer scope’s variables, forming a persistent lexical environment.  
+Closures enable data encapsulation, allowing private state that cannot be accessed directly from outside.  
+They are widely used for function factories, memoization, and maintaining state in asynchronous callbacks.  
+Understanding closures is essential for mastering scope, memory management, and functional patterns in JavaScript.
 
-Code example with comments:  
+Code example:
+// Outer function defines a private variable and returns an inner function
+function makeCounter(initialValue) {
+    let count = initialValue;               // private variable, not exposed directly
 
-function makeCounter() {                     // outer function creates a private variable
-    let count = 0;                           // this variable is scoped to makeCounter
-    return function() {                     // inner function forms a closure over count
-        count += 1;                          // modifies the captured variable
+    // The returned function forms a closure over `count`
+    return function () {
+        count += 1;                         // modifies the captured variable
         console.log('Current count:', count);
     };
 }
 
-const counterA = makeCounter();   // each call to makeCounter gets its own closure
-const counterB = makeCounter();
+// Create two independent counters using the closure
+const counterA = makeCounter(0);
+const counterB = makeCounter(10);
 
-counterA(); // Current count: 1
-counterA(); // Current count: 2
-counterB(); // Current count: 1   (separate closure, independent state)
+counterA();   // Output: Current count: 1
+counterA();   // Output: Current count: 2
+counterB();   // Output: Current count: 11
+counterA();   // Output: Current count: 3
+
+// Even though makeCounter has finished executing, the inner functions
+// still retain access to their own `count` variables through closures.
 */
 
 /* AI
-Topic Name: Few-Shot Prompt Engineering with OpenAI Chat Completion API  
+Topic: Retrieval‑Augmented Generation (RAG) for Code Assistance with OpenAI’s API  
 
 Explanation:  
-Few-shot prompting supplies the model with a small number of example interactions to shape its behavior without fine‑tuning. By presenting a clear pattern—question, answer pairs—the model can infer the desired format and style for new inputs. This technique is especially useful for tasks like text classification, data extraction, or generating code snippets where the required output follows a predictable template. The approach reduces the need for large training datasets and can be adjusted on the fly by swapping examples. It works well with the Chat Completion endpoint, which expects a list of messages with designated roles.
+Retrieval‑Augmented Generation combines a large language model with an external knowledge base, letting the model cite up‑to‑date or domain‑specific information instead of relying solely on its frozen parameters. In a programming context, RAG can fetch relevant code snippets, API docs, or error‑message explanations from a vector store and prepend them to the user prompt. This approach improves answer accuracy, reduces hallucinations, and allows rapid incorporation of new libraries without retraining the model. The workflow typically involves: (1) embedding the query, (2) performing a similarity search in a vector database, (3) constructing a prompt that includes the retrieved texts, and (4) calling the language model. Below is a minimal Python example using the OpenAI API and the open‑source FAISS library for vector search.  
 
-Code Example (Python, using the openai library):  
+Code example (Python):  
 
 import os  
+import json  
 import openai  
+import numpy as np  
+import faiss  
 
-# Load your API key from an environment variable or directly set it here  
+# Load OpenAI API key from environment  
 openai.api_key = os.getenv("OPENAI_API_KEY")  
 
-# Define a few-shot prompt as a sequence of messages  
-few_shot_messages = [  
-    {"role": "system", "content": "You are a helpful assistant that extracts product names and prices from user queries."},  
-    {"role": "user", "content": "I need the price of the iPhone 14."},  
-    {"role": "assistant", "content": "Product: iPhone 14\nPrice: $799"},  
-    {"role": "user", "content": "How much does a Samsung Galaxy S23 cost?"},  
-    {"role": "assistant", "content": "Product: Samsung Galaxy S23\nPrice: $749"}  
+# ---------- Step 1: Prepare a simple in‑memory vector store ----------
+# Sample documents: short descriptions of common Python standard‑library modules  
+docs = [  
+    "os: provides a portable way of using operating system dependent functionality such as file handling and environment variables.",  
+    "json: parses JSON strings into Python objects and serializes Python objects to JSON.",  
+    "re: offers regular‑expression matching operations for string searching and manipulation.",  
+    "datetime: supplies classes for manipulating dates and times, including timezone handling.",  
 ]  
 
-# New user query that follows the same pattern  
-new_query = {"role": "user", "content": "What is the price of a MacBook Pro 16-inch?"}  
+# Generate embeddings for each document using OpenAI’s text‑embedding‑ada‑002 model  
+def embed(text):  
+    resp = openai.Embedding.create(model="text-embedding-ada-002", input=text)  
+    return np.array(resp["data"][0]["embedding"], dtype=np.float32)  
 
-# Combine the few-shot examples with the new query  
-messages = few_shot_messages + [new_query]  
+doc_embeddings = np.stack([embed(d) for d in docs])  
 
-# Call the Chat Completion API  
-response = openai.ChatCompletion.create(  
-    model="gpt-4o-mini",          # Choose a model that supports chat format  
-    messages=messages,  
-    temperature=0.0               # Deterministic output for extraction tasks  
-)  
+# Build a FAISS index (inner product for cosine similarity after normalisation)  
+dim = doc_embeddings.shape[1]  
+index = faiss.IndexFlatIP(dim)  
+# Normalise vectors to unit length for cosine similarity  
+doc_embeddings = doc_embeddings / np.linalg.norm(doc_embeddings, axis=1, keepdims=True)  
+index.add(doc_embeddings)  
 
-# Print the assistant's answer  
-print(response.choices[0].message["content"])  
+# ---------- Step 2: Retrieve relevant docs for a user query ----------
+def retrieve(query, k=2):  
+    q_vec = embed(query)  
+    q_vec = q_vec / np.linalg.norm(q_vec)  # normalise  
+    distances, ids = index.search(np.expand_dims(q_vec, axis=0), k)  
+    return [docs[i] for i in ids[0]]  
+
+# ---------- Step 3: Construct prompt with retrieved context ----------
+def build_prompt(user_query):  
+    context = retrieve(user_query)  
+    intro = "You are an expert Python assistant. Use the following retrieved information to answer the question.\n\n"  
+    context_block = "\n---\n".join(context) + "\n---\n\n"  
+    return intro + context_block + "Question: " + user_query  
+
+# ---------- Step 4: Call the LLM ----------
+def answer_query(user_query):  
+    prompt = build_prompt(user_query)  
+    response = openai.ChatCompletion.create(  
+        model="gpt-4o-mini",  
+        messages=[{"role": "user", "content": prompt}],  
+        temperature=0.2,  
+        max_tokens=300  
+    )  
+    return response["choices"][0]["message"]["content"]  
+
+# Example usage  
+query = "How do I list all files in a directory and filter only .txt files?"  
+print(answer_query(query))  
+
+# The assistant will combine its knowledge of the 'os' module (retrieved from the vector store) with its own reasoning to produce a concise, correct code snippet.  
 */
 
