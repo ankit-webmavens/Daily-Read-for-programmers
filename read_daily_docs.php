@@ -1,288 +1,218 @@
 <?php
-// 2026-12-11 16:55:19
+// 2026-12-12 15:55:32
 
 /* PHP
-Topic: PHP Generators
+Topic: Using PDO Prepared Statements for Secure Database Queries
 
 Explanation:  
-Generators allow you to create iterators without building an entire class that implements the Iterator interface.  
-They use the yield keyword to return values one at a time, preserving the function’s state between calls.  
-This approach reduces memory usage when working with large data sets because only a single value is kept in memory at any moment.  
-Generators are especially useful for reading large files, streaming database results, or implementing infinite sequences.  
-They can also receive input via send() and be closed early with return or throw() for more advanced control flows.
+Prepared statements separate SQL code from data, preventing SQL injection attacks by sending the query structure to the database before the values. PDO (PHP Data Objects) provides a consistent interface for many database systems, making it easier to write portable code. You prepare a statement with placeholders, bind the actual values, and then execute the query. This method also improves performance when the same query is run multiple times with different parameters. Proper error handling with exceptions ensures any database issues are caught and managed gracefully.
 
-Code example:
+Code example with comments:
 <?php
-// A simple generator that yields the squares of numbers from 1 to $limit
-function squareNumbers(int $limit): Generator {
-    for ($i = 1; $i <= $limit; $i++) {
-        // yield returns the current value and pauses execution
-        yield $i => $i * $i;
-    }
-}
+// Enable PDO exceptions for error handling
+$options = [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+];
 
-// Using the generator
-foreach (squareNumbers(5) as $number => $square) {
-    // The loop receives each key/value pair without loading all at once
-    echo "Number {$number} squared is {$square}\n";
-}
+// Create a new PDO instance (replace placeholders with real credentials)
+$pdo = new PDO('mysql:host=localhost;dbname=example_db;charset=utf8mb4', 'db_user', 'db_pass', $options);
 
-// Demonstrating early termination to save resources
-$gen = squareNumbers(1000000);
-foreach ($gen as $num => $sq) {
-    if ($num > 3) {
-        // Stop after the first three results
-        break;
+// SQL query with named placeholders
+$sql = "INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())";
+
+try {
+    // Prepare the statement once
+    $stmt = $pdo->prepare($sql);
+
+    // Sample data to insert
+    $users = [
+        ['username' => 'alice', 'email' => 'alice@example.com'],
+        ['username' => 'bob',   'email' => 'bob@example.com'],
+    ];
+
+    // Execute the prepared statement for each user
+    foreach ($users as $user) {
+        // Bind values to the named placeholders and execute
+        $stmt->execute([
+            ':username' => $user['username'],
+            ':email'    => $user['email'],
+        ]);
     }
-    echo "Num {$num}, Square {$sq}\n";
+
+    echo "Users inserted successfully.";
+} catch (PDOException $e) {
+    // Handle any errors that occur during the process
+    echo "Database error: " . $e->getMessage();
 }
 ?>
 */
 
 /* Laravel
-Topic: Laravel Form Request Validation  
+Topic: Laravel Queues with Redis
 
 Explanation:  
-Form Request Validation separates validation logic from controller methods, keeping them clean and focused on handling the request.  
-You generate a custom request class that defines authorization rules and validation rules for incoming data.  
-When the request class is type‑hinted in a controller method, Laravel automatically validates the request before the method runs.  
-If validation fails, Laravel redirects back with error messages, while a successful validation provides a validated data array.  
-Using Form Requests also allows you to centralize custom messages, attribute names, and even conditional validation logic.  
+Laravel queues allow you to defer time‑consuming tasks such as sending emails, processing images, or calling external APIs. By configuring the queue driver to use Redis, you get a fast, in‑memory data store that can handle high‑throughput job dispatching. Each queued job is serialized and pushed onto a Redis list, then workers pull jobs from the list and execute them in the background. This decouples heavy work from the request cycle, improving response times and user experience. Laravel provides artisan commands to start and supervise workers, and you can monitor queue health through the built‑in dashboard or third‑party tools.
 
-Code example:  
+Code example (a simple job and dispatch using Redis):
 
 <?php
+namespace App\Jobs;
 
-namespace App\Http\Requests;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
 
-use Illuminate\Foundation\Http\FormRequest;
-
-// This class handles validation for creating a new blog post
-class StorePostRequest extends FormRequest
+// The job class must implement ShouldQueue to be processed asynchronously
+class SendWelcomeEmail implements ShouldQueue
 {
-    // Determine if the user is authorized to make this request
-    public function authorize()
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    protected $userEmail;
+
+    // Constructor receives data that will be serialized for the job
+    public function __construct(string $userEmail)
     {
-        // You can add any permission checks here; true allows all authenticated users
-        return auth()->check();
+        $this->userEmail = $userEmail;
     }
 
-    // Define the validation rules that apply to the request data
-    public function rules()
+    // The handle method contains the logic that runs when the job is processed
+    public function handle()
     {
-        return [
-            'title'   => 'required|string|max:255',
-            'body'    => 'required|string',
-            'tags'    => 'array',
-            'tags.*'  => 'integer|exists:tags,id',
-        ];
-    }
-
-    // Optional: customize error messages for specific fields
-    public function messages()
-    {
-        return [
-            'title.required' => 'A title is required for the post.',
-            'body.required'  => 'Please provide the body content.',
-        ];
+        // Here you would typically call a Mailable or a service class
+        \Mail::to($this->userEmail)->send(new \App\Mail\WelcomeMail());
+        // Log for demonstration purposes
+        \Log::info("Welcome email sent to {$this->userEmail}");
     }
 }
 
-// In a controller you type‑hint the request to trigger validation automatically
-namespace App\Http\Controllers;
+// Dispatching the job from a controller or any other part of the app
+use App\Jobs\SendWelcomeEmail;
 
-use App\Http\Requests\StorePostRequest;
-use App\Models\Post;
+$userEmail = 'newuser@example.com';
 
-class PostController extends Controller
-{
-    // Store a new blog post
-    public function store(StorePostRequest $request)
-    {
-        // At this point the request has already been validated
-        $validated = $request->validated(); // returns only the validated fields
+// The dispatch helper pushes the job onto the Redis queue defined in config/queue.php
+SendWelcomeEmail::dispatch($userEmail);
 
-        // Create the post using mass assignment
-        $post = Post::create([
-            'title' => $validated['title'],
-            'body'  => $validated['body'],
-            'user_id' => auth()->id(),
-        ]);
+// To start a worker that listens to the default queue using the Redis driver,
+// run the following Artisan command in the terminal:
+// php artisan queue:work redis --queue=default --sleep=3 --tries=3
 
-        // Sync tags if they were provided
-        if (isset($validated['tags'])) {
-            $post->tags()->sync($validated['tags']);
-        }
-
-        // Redirect or return response
-        return redirect()->route('posts.show', $post)->with('status', 'Post created successfully!');
-    }
-}
+// The worker will continuously poll Redis, pull jobs, and execute the handle method.  
 */
 
 /* MySQL
-Topic: Common Table Expressions (CTEs) and Recursive Queries
+Topic: Stored Procedures with IN, OUT, and INOUT Parameters
 
-Explanation:
-A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
-CTEs are defined using the WITH clause and improve query readability by breaking complex logic into named subqueries.  
-Recursive CTEs allow you to query hierarchical data such as organizational charts, bill‑of‑materials, or date ranges.  
-The recursive part consists of an anchor member (the base case) and a recursive member that references the CTE itself.  
-A UNION ALL (or UNION) combines the anchor and recursive results, and the recursion stops when the recursive member returns no rows.  
+Explanation:  
+A stored procedure is a precompiled set of SQL statements that can be executed repeatedly on the MySQL server.  
+It can accept input parameters (IN), return values through output parameters (OUT), or both using INOUT.  
+Using parameters makes procedures flexible, allowing callers to provide data and retrieve results without extra queries.  
+Parameters are defined with their data types in the procedure header and are accessed like regular variables inside the body.  
+When calling a procedure, you must provide arguments for IN and INOUT parameters, and you can capture OUT values into user-defined variables.
 
-Code Example (MySQL 8.0+):
+Code example with comments:  
 
--- Create a sample table to hold employee hierarchy
-CREATE TABLE employees (
-    emp_id INT PRIMARY KEY,
-    name VARCHAR(50),
-    manager_id INT NULL   -- NULL for top‑level manager
-);
+DELIMITER $$  
+CREATE PROCEDURE calculate_discount(  
+    IN p_price DECIMAL(10,2),        -- input: original price  
+    IN p_rate DECIMAL(5,2),          -- input: discount rate (e.g., 0.15 for 15%)  
+    OUT p_discounted_price DECIMAL(10,2)   -- output: price after discount  
+)  
+BEGIN  
+    DECLARE v_discount_amount DECIMAL(10,2);  
+    SET v_discount_amount = p_price * p_rate;                -- compute discount amount  
+    SET p_discounted_price = p_price - v_discount_amount;    -- set output parameter  
+END $$  
+DELIMITER ;  
 
--- Insert sample data
-INSERT INTO employees (emp_id, name, manager_id) VALUES
-(1, 'Alice', NULL),      -- CEO
-(2, 'Bob', 1),
-(3, 'Carol', 1),
-(4, 'Dave', 2),
-(5, 'Eve', 2),
-(6, 'Frank', 3);
+-- Declare a variable to hold the OUT result  
+SET @final_price = 0;  
 
--- Recursive CTE to list each employee with their chain of managers
-WITH RECURSIVE emp_hierarchy AS (
-    -- Anchor member: start with top‑level employees (no manager)
-    SELECT emp_id,
-           name,
-           manager_id,
-           CAST(name AS CHAR(200)) AS path,
-           0 AS level
-    FROM employees
-    WHERE manager_id IS NULL
+-- Call the procedure, passing price and rate, and capturing the output  
+CALL calculate_discount(100.00, 0.20, @final_price);  
 
-    UNION ALL
-
-    -- Recursive member: join employees to their managers
-    SELECT e.emp_id,
-           e.name,
-           e.manager_id,
-           CONCAT(h.path, ' -> ', e.name) AS path,
-           h.level + 1 AS level
-    FROM employees e
-    JOIN emp_hierarchy h ON e.manager_id = h.emp_id
-)
-SELECT emp_id,
-       name,
-       manager_id,
-       path,
-       level
-FROM emp_hierarchy
-ORDER BY level, emp_id;
+-- Retrieve and display the discounted price  
+SELECT @final_price AS discounted_price;
 */
 
 /* JavaScript
 Topic: Closures in JavaScript
 
-Explanation:
-A closure is created when an inner function accesses variables from its outer (enclosing) function after the outer function has finished executing.  
-The inner function retains a reference to the outer scope’s variables, forming a persistent lexical environment.  
-Closures enable data encapsulation, allowing private state that cannot be accessed directly from outside.  
-They are widely used for function factories, memoization, and maintaining state in asynchronous callbacks.  
-Understanding closures is essential for mastering scope, memory management, and functional patterns in JavaScript.
+Explanation:  
+A closure is a function that retains access to its lexical scope even when that function is executed outside of its original context.  
+It allows inner functions to remember the variables of the outer function after the outer function has finished running.  
+Closures are useful for data privacy, creating function factories, and maintaining state across multiple calls.  
+Understanding closures helps avoid common pitfalls with asynchronous code and loops.  
+They are a fundamental concept that underpins many advanced patterns in JavaScript.
 
-Code example:
-// Outer function defines a private variable and returns an inner function
-function makeCounter(initialValue) {
-    let count = initialValue;               // private variable, not exposed directly
+Code example with comments:  
+function createCounter(initialValue) {  
+    let count = initialValue;                 // count is private to the closure  
+      
+    return function() {                      // the inner function forms a closure  
+        count += 1;                           // it can read and modify count  
+        return count;                         // each call returns the updated value  
+    };                                        // end of inner function  
+}                                            // end of createCounter  
 
-    // The returned function forms a closure over `count`
-    return function () {
-        count += 1;                         // modifies the captured variable
-        console.log('Current count:', count);
-    };
-}
+const counter = createCounter(5); // counter is a function that closes over count = 5  
+console.log(counter()); // 6  
+console.log(counter()); // 7  
+console.log(counter()); // 8  
 
-// Create two independent counters using the closure
-const counterA = makeCounter(0);
-const counterB = makeCounter(10);
-
-counterA();   // Output: Current count: 1
-counterA();   // Output: Current count: 2
-counterB();   // Output: Current count: 11
-counterA();   // Output: Current count: 3
-
-// Even though makeCounter has finished executing, the inner functions
-// still retain access to their own `count` variables through closures.
+// Even though createCounter has finished executing, the inner function still has access to 'count' through the closure.
 */
 
 /* AI
-Topic: Retrieval‑Augmented Generation (RAG) for Code Assistance with OpenAI’s API  
+Topic: Prompt Chaining for Structured Output with OpenAI’s Chat Completion API  
 
 Explanation:  
-Retrieval‑Augmented Generation combines a large language model with an external knowledge base, letting the model cite up‑to‑date or domain‑specific information instead of relying solely on its frozen parameters. In a programming context, RAG can fetch relevant code snippets, API docs, or error‑message explanations from a vector store and prepend them to the user prompt. This approach improves answer accuracy, reduces hallucinations, and allows rapid incorporation of new libraries without retraining the model. The workflow typically involves: (1) embedding the query, (2) performing a similarity search in a vector database, (3) constructing a prompt that includes the retrieved texts, and (4) calling the language model. Below is a minimal Python example using the OpenAI API and the open‑source FAISS library for vector search.  
+Prompt chaining breaks a complex task into a series of smaller, well‑defined prompts, letting each step build on the previous result. This approach improves consistency when you need structured data such as JSON, tables, or multi‑step reasoning. By first asking the model to extract raw facts, then to format those facts, you reduce hallucination and simplify downstream parsing. The chain can be orchestrated in code, handling errors or re‑prompting automatically. It is especially useful for developers who want reliable AI‑generated data without manual post‑processing.  
 
-Code example (Python):  
+Code example (Python, using the official openai library):  
 
 import os  
 import json  
 import openai  
-import numpy as np  
-import faiss  
 
-# Load OpenAI API key from environment  
+# Load your API key from an environment variable  
 openai.api_key = os.getenv("OPENAI_API_KEY")  
 
-# ---------- Step 1: Prepare a simple in‑memory vector store ----------
-# Sample documents: short descriptions of common Python standard‑library modules  
-docs = [  
-    "os: provides a portable way of using operating system dependent functionality such as file handling and environment variables.",  
-    "json: parses JSON strings into Python objects and serializes Python objects to JSON.",  
-    "re: offers regular‑expression matching operations for string searching and manipulation.",  
-    "datetime: supplies classes for manipulating dates and times, including timezone handling.",  
-]  
-
-# Generate embeddings for each document using OpenAI’s text‑embedding‑ada‑002 model  
-def embed(text):  
-    resp = openai.Embedding.create(model="text-embedding-ada-002", input=text)  
-    return np.array(resp["data"][0]["embedding"], dtype=np.float32)  
-
-doc_embeddings = np.stack([embed(d) for d in docs])  
-
-# Build a FAISS index (inner product for cosine similarity after normalisation)  
-dim = doc_embeddings.shape[1]  
-index = faiss.IndexFlatIP(dim)  
-# Normalise vectors to unit length for cosine similarity  
-doc_embeddings = doc_embeddings / np.linalg.norm(doc_embeddings, axis=1, keepdims=True)  
-index.add(doc_embeddings)  
-
-# ---------- Step 2: Retrieve relevant docs for a user query ----------
-def retrieve(query, k=2):  
-    q_vec = embed(query)  
-    q_vec = q_vec / np.linalg.norm(q_vec)  # normalise  
-    distances, ids = index.search(np.expand_dims(q_vec, axis=0), k)  
-    return [docs[i] for i in ids[0]]  
-
-# ---------- Step 3: Construct prompt with retrieved context ----------
-def build_prompt(user_query):  
-    context = retrieve(user_query)  
-    intro = "You are an expert Python assistant. Use the following retrieved information to answer the question.\n\n"  
-    context_block = "\n---\n".join(context) + "\n---\n\n"  
-    return intro + context_block + "Question: " + user_query  
-
-# ---------- Step 4: Call the LLM ----------
-def answer_query(user_query):  
-    prompt = build_prompt(user_query)  
+def get_facts(topic: str) -> str:  
+    """First prompt: ask the model to list key facts about a topic."""  
     response = openai.ChatCompletion.create(  
         model="gpt-4o-mini",  
-        messages=[{"role": "user", "content": prompt}],  
+        messages=[  
+            {"role": "system", "content": "You are a concise factual extractor."},  
+            {"role": "user", "content": f"List five factual bullet points about {topic}."}  
+        ],  
         temperature=0.2,  
-        max_tokens=300  
     )  
-    return response["choices"][0]["message"]["content"]  
+    return response.choices[0].message.content.strip()  
+
+def format_as_json(facts: str) -> dict:  
+    """Second prompt: ask the model to convert the bullet list into JSON."""  
+    response = openai.ChatCompletion.create(  
+        model="gpt-4o-mini",  
+        messages=[  
+            {"role": "system", "content": "You format plain text into a JSON array of strings."},  
+            {"role": "user", "content": f"Convert these bullet points to JSON:\n{facts}"}  
+        ],  
+        temperature=0,  
+    )  
+    # The model returns a JSON string; parse it safely.  
+    json_str = response.choices[0].message.content.strip()  
+    return json.loads(json_str)  
 
 # Example usage  
-query = "How do I list all files in a directory and filter only .txt files?"  
-print(answer_query(query))  
+topic_name = "quantum computing"  
+raw_facts = get_facts(topic_name)          # Step 1 – extract facts  
+structured_data = format_as_json(raw_facts)  # Step 2 – format as JSON  
 
-# The assistant will combine its knowledge of the 'os' module (retrieved from the vector store) with its own reasoning to produce a concise, correct code snippet.  
+print("Raw facts:", raw_facts)  
+print("Structured JSON:", json.dumps(structured_data, indent=2))  
 */
 
