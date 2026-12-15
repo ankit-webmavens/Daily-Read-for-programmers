@@ -1,245 +1,243 @@
 <?php
-// 2026-12-14 16:06:21
+// 2026-12-15 20:44:23
 
 /* PHP
-PHP Topic: Generators (using yield)
+Topic: Using Prepared Statements with PDO for Secure Database Access  
 
 Explanation:  
-Generators allow functions to produce values one at a time, pausing execution after each yield and resuming later. This reduces memory usage because the entire data set is never stored in an array. They are especially useful for processing large data streams, files, or database results. A generator function returns an iterator object that can be traversed with foreach. The syntax is simple: replace return with yield inside a loop or conditional.
+Prepared statements separate SQL code from user‑supplied data, preventing SQL injection attacks. PDO (PHP Data Objects) provides a consistent API for many database systems, allowing you to prepare a query once and execute it multiple times with different parameters. When a statement is prepared, the database parses and compiles it, then you bind values to placeholders at execution time. This approach also improves performance for repeated queries. Using named or positional placeholders makes the code more readable and easier to maintain.
 
-Code example with comments:
-
+Code example (PHP):
 <?php
-// Generator function that yields numbers from 1 up to $limit
-function getNumbers(int $limit): Generator {
-    for ($i = 1; $i <= $limit; $i++) {
-        // yield pauses the function and returns the current value
-        yield $i;
-    }
+// Create a PDO connection (replace DSN, username, password with real values)
+$dsn = 'mysql:host=localhost;dbname=sample_db;charset=utf8mb4';
+$username = 'db_user';
+$password = 'secret';
+$options = [
+    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION, // Throw exceptions on errors
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,       // Fetch results as associative arrays
+];
+$pdo = new PDO($dsn, $username, $password, $options);
+
+// Define the SQL with named placeholders
+$sql = 'INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())';
+
+// Prepare the statement once
+$stmt = $pdo->prepare($sql);
+
+// Sample data that could come from a form or API
+$users = [
+    ['username' => 'alice',   'email' => 'alice@example.com'],
+    ['username' => 'bob',     'email' => 'bob@example.com'],
+    ['username' => 'charlie', 'email' => 'charlie@example.com'],
+];
+
+// Loop over data and execute the prepared statement with bound values
+foreach ($users as $user) {
+    $stmt->execute([
+        ':username' => $user['username'],
+        ':email'    => $user['email'],
+    ]);
 }
 
-// Consuming the generator
-foreach (getNumbers(5) as $number) {
-    // Each iteration receives the next yielded value
-    echo $number . PHP_EOL; // Outputs: 1 2 3 4 5 on separate lines
+// Fetch rows with a SELECT using positional placeholders
+$selectSql = 'SELECT id, username, email FROM users WHERE email LIKE ?';
+$selectStmt = $pdo->prepare($selectSql);
+$selectStmt->execute(['%example.com']); // Bind the wildcard search pattern
+$results = $selectStmt->fetchAll();
+
+foreach ($results as $row) {
+    echo "ID: {$row['id']}, Username: {$row['username']}, Email: {$row['email']}\n";
 }
 ?>
 */
 
 /* Laravel
-Laravel Service Container (Dependency Injection)
+Topic: Laravel Queues with Redis
 
-The Laravel Service Container is a powerful tool that manages class dependencies and performs dependency injection automatically. It resolves classes by reading their constructors and provides the necessary instances, allowing you to decouple components. By binding interfaces to concrete implementations, you can swap out classes without changing the consuming code. The container also supports contextual bindings, which let you define different implementations for the same interface based on where it is injected. Using the container improves testability because you can easily mock dependencies in unit tests.
+Explanation:  
+Laravel queues allow time‑consuming tasks to be processed in the background, improving request response times.  
+Redis can be used as a fast, in‑memory driver for storing and retrieving queued jobs.  
+By configuring the queue connection to Redis, you can push jobs onto a Redis list and have workers process them asynchronously.  
+The queue system handles job retries, failures, and can be scaled horizontally by adding more workers.  
+This approach is ideal for sending emails, processing uploads, or any task that does not need to block the main request cycle.
 
-Example (Service Interface, Implementation, Binding, and Controller Injection)
+Code Example with Comments:
 
-// app/Contracts/PaymentGateway.php
-namespace App\Contracts;
+<?php
+namespace App\Jobs;
 
-interface PaymentGateway
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+
+// This job will be placed onto the Redis queue and processed by a worker
+class SendWelcomeEmail implements ShouldQueue
 {
-    public function charge(float $amount);
-}
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-// app/Services/StripeGateway.php
-namespace App\Services;
+    public $userId; // Identifier for the user we want to email
 
-use App\Contracts\PaymentGateway;
-
-class StripeGateway implements PaymentGateway
-{
-    public function charge(float $amount)
+    // Constructor receives data needed for the job
+    public function __construct($userId)
     {
-        // Logic to process payment with Stripe API
-        return "Charged \${$amount} via Stripe.";
-    }
-}
-
-// app/Providers/AppServiceProvider.php
-namespace App\Providers;
-
-use Illuminate\Support\ServiceProvider;
-use App\Contracts\PaymentGateway;
-use App\Services\StripeGateway;
-
-class AppServiceProvider extends ServiceProvider
-{
-    public function register()
-    {
-        // Bind the interface to the concrete class
-        $this->app->bind(PaymentGateway::class, StripeGateway::class);
+        $this->userId = $userId;
     }
 
-    public function boot()
+    // The handle method contains the logic that runs when the job is processed
+    public function handle()
     {
-        //
+        // Retrieve the user model
+        $user = \App\Models\User::find($this->userId);
+
+        // If the user exists, send the welcome email
+        if ($user) {
+            \Mail::to($user->email)->send(new \App\Mail\WelcomeMail($user));
+        }
     }
 }
 
-// app/Http/Controllers/OrderController.php
-namespace App\Http\Controllers;
+// ---------------------------------------------------
+// Dispatching the job from a controller or service
+use App\Jobs\SendWelcomeEmail;
 
-use App\Contracts\PaymentGateway;
-use Illuminate\Http\Request;
+// Assume $user is an instance of the User model
+SendWelcomeEmail::dispatch($user->id); // This pushes the job onto the Redis queue
 
-class OrderController extends Controller
-{
-    protected $paymentGateway;
+// ---------------------------------------------------
+// .env configuration (add these lines)
+// QUEUE_CONNECTION=redis
+// REDIS_HOST=127.0.0.1
+// REDIS_PASSWORD=null
+// REDIS_PORT=6379
 
-    // The container injects the concrete implementation automatically
-    public function __construct(PaymentGateway $paymentGateway)
-    {
-        $this->paymentGateway = $paymentGateway;
-    }
+// ---------------------------------------------------
+// config/queue.php (relevant section)
+'connections' => [
 
-    public function store(Request $request)
-    {
-        $amount = $request->input('amount');
-        $result = $this->paymentGateway->charge($amount);
+    // Other connections ...
 
-        return response()->json(['message' => $result]);
-    }
-}
+    'redis' => [
+        'driver' => 'redis',
+        'connection' => 'default',
+        'queue' => env('REDIS_QUEUE', 'default'),
+        'retry_after' => 90,
+        'block_for' => null,
+    ],
+
+],
+
+// ---------------------------------------------------
+// Running the worker (execute in terminal)
+// php artisan queue:work redis --sleep=3 --tries=3
+
+// This command starts a worker that listens to the Redis queue, sleeps 3 seconds when no jobs are found, and retries a failed job up to 3 times.
 */
 
 /* MySQL
-Topic Name: MySQL Transactions and Isolation Levels  
+Topic: Recursive Common Table Expressions (CTE) in MySQL
 
 Explanation:  
-A transaction groups a set of SQL statements so they are executed as a single unit of work.  
-If any statement fails, the whole transaction can be rolled back, leaving the database unchanged.  
-MySQL supports several isolation levels (READ UNCOMMITTED, READ COMMITTED, REPEATABLE READ, SERIALIZABLE) that control how concurrent transactions see each other's changes.  
-Choosing the right isolation level balances consistency requirements against performance and lock contention.  
-Use START TRANSACTION (or BEGIN) to begin, COMMIT to make changes permanent, and ROLLBACK to undo them.  
+A Recursive CTE lets you query hierarchical or tree‑structured data in a single SELECT statement.  
+It consists of an anchor query that provides the starting rows and a recursive query that references the CTE itself.  
+MySQL evaluates the anchor part first, then repeatedly applies the recursive part until no new rows are produced.  
+You can control the depth of recursion with the MAX_RECURSION_DEPTH system variable or by adding a level limit in the query.  
+Recursive CTEs are useful for organizational charts, bill‑of‑materials, folder structures, or any data that references itself.
 
-Code Example (with inline comments):  
-START TRANSACTION;            -- Begin a new transaction  
+Code example (comments start with --):
 
-UPDATE accounts SET balance = balance - 100 WHERE account_id = 1;   -- Debit source account  
-UPDATE accounts SET balance = balance + 100 WHERE account_id = 2;   -- Credit destination account  
+-- Sample table representing an employee hierarchy
+CREATE TABLE employees (
+    emp_id INT PRIMARY KEY,
+    emp_name VARCHAR(50),
+    manager_id INT NULL   -- NULL indicates top‑level manager
+);
 
--- Check a condition, e.g., ensure the source account still has a non‑negative balance  
-SELECT balance INTO @src_balance FROM accounts WHERE account_id = 1;  
-IF @src_balance < 0 THEN  
-    ROLLBACK;                -- Undo both updates if the balance would become negative  
-    LEAVE;                   -- Exit the transaction block (or handle error)  
-END IF;  
+-- Insert sample data
+INSERT INTO employees VALUES
+(1, 'Alice', NULL),      -- CEO
+(2, 'Bob', 1),           -- reports to Alice
+(3, 'Carol', 1),         -- reports to Alice
+(4, 'Dave', 2),          -- reports to Bob
+(5, 'Eve', 2),           -- reports to Bob
+(6, 'Frank', 3);         -- reports to Carol
 
-COMMIT;                      -- All statements succeeded; make changes permanent  
+-- Recursive CTE to list all subordinates of a given manager (e.g., manager_id = 1)
+WITH RECURSIVE subordinates AS (
+    -- Anchor member: start with the selected manager
+    SELECT emp_id, emp_name, manager_id, 1 AS level
+    FROM employees
+    WHERE manager_id = 1
 
--- Optional: set a different isolation level for the session  
-SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ;   -- Guarantees consistent reads within this transaction  
+    UNION ALL
+
+    -- Recursive member: find employees whose manager is in the previous level
+    SELECT e.emp_id, e.emp_name, e.manager_id, s.level + 1
+    FROM employees e
+    INNER JOIN subordinates s ON e.manager_id = s.emp_id
+)
+SELECT emp_id, emp_name, manager_id, level
+FROM subordinates
+ORDER BY level, emp_id;
 */
 
 /* JavaScript
-Topic: Closures in JavaScript  
+Topic: JavaScript Closures
 
 Explanation:  
-- A closure is a function that retains access to variables from its lexical scope even after that outer function has finished executing.  
-- It enables data encapsulation, allowing private state that cannot be accessed directly from outside.  
-- Closures are created every time a function is defined, capturing the current environment.  
-- They are frequently used for factory functions, event handlers, and maintaining state across asynchronous calls.  
-- Understanding closures helps avoid common pitfalls like unintentionally sharing mutable state.  
+A closure is a function that retains access to the variables of its outer (enclosing) function even after that outer function has finished executing. This happens because the inner function forms a lexical environment that keeps references to the outer scope’s variables. Closures are useful for data privacy, creating function factories, and maintaining state in asynchronous callbacks. They enable patterns such as the module pattern and memoization without exposing internal details. Understanding closures is essential for writing robust, functional‑style JavaScript code.
 
 Code example with comments:  
-function createGreeter(greeting) {  
-    // greeting is captured in the closure  
-    return function(name) {  
-        // name is a parameter of the inner function  
-        console.log(greeting + ', ' + name + '!'); // uses both greeting and name  
-    };  
-}  
 
-const sayHello = createGreeter('Hello'); // creates a closure with greeting = 'Hello'  
-const sayHi = createGreeter('Hi');       // creates a separate closure with greeting = 'Hi'  
+function makeCounter(initialValue) {               // outer function creates a private variable
+    let count = initialValue;                     // this variable is captured by the inner function
 
-sayHello('Alice'); // Output: Hello, Alice!  
-sayHi('Bob');      // Output: Hi, Bob!  
+    return function() {                          // the inner function forms a closure over 'count'
+        count += 1;                               // it can read and modify the private variable
+        return count;                             // each call returns the updated count
+    };
+}
 
-// Even after createGreeter finishes, the inner functions retain access to their respective greeting values.  
+const counterA = makeCounter(0);                  // create a new counter starting at 0
+console.log(counterA()); // 1
+console.log(counterA()); // 2
+
+const counterB = makeCounter(10);                 // independent counter with its own 'count' variable
+console.log(counterB()); // 11
+console.log(counterA()); // 3   // counterA retains its own state, unaffected by counterB.
 */
 
 /* AI
-Topic: Retrieval‑Augmented Generation (RAG) for Code Assistance  
+Topic Name: Few‑Shot Prompt Engineering with OpenAI Chat Completion API  
 
 Explanation:  
-Retrieval‑augmented generation combines a large language model with a vector store of code snippets, documentation, or Stack Overflow answers. When a programmer asks a question, the system first fetches the most relevant pieces of text, then feeds them to the model as context, improving factual accuracy and reducing hallucinations. This approach is especially useful for API reference lookup, bug‑fix suggestions, and on‑the‑fly code examples. Implementing RAG requires embedding the knowledge base, performing similarity search, and stitching the retrieved texts into the prompt. The pattern works with any LLM that accepts a prompt string, such as OpenAI’s gpt‑4‑turbo.
+This technique shows the model a small number of example interactions (the “shots”) before asking the real question, guiding it toward the desired response style. By embedding the examples directly in the user message, you avoid extra system messages and keep context compact. It works well for tasks like formatting, role‑playing, or extracting structured data. Adjust temperature and max_tokens to balance creativity and brevity. The approach is model‑agnostic and can be reused across different OpenAI endpoints.  
 
-Code example (Python, using OpenAI API and FAISS for similarity search):
+Code Example (Python, using openai library):  
+import openai  
 
-import os
-import json
-import openai
-import faiss                         # Vector index library
-from sentence_transformers import SentenceTransformer
+# Insert your OpenAI API key here  
+openai.api_key = "sk-YOUR_API_KEY"  
 
-# Load the embedding model (you can replace with any model that returns 768‑dim vectors)
-embedder = SentenceTransformer('all-MiniLM-L6-v2')
+# Build a few‑shot prompt that demonstrates the desired pattern  
+few_shot_prompt = """You are a helpful travel assistant.  
+User: I need a 3‑day itinerary for Kyoto focusing on food.  
+Assistant: Day 1: Breakfast at Nishiki Market, lunch at a ramen shop, dinner at a kaiseki restaurant.  
+User: Suggest a budget‑friendly hotel near Gion.  
+Assistant: Stay at Guest House Kyoto Costa, a clean, centrally located option for under $80 per night.  
+User: """  
 
-# ------------------------------------------------------------------
-# Step 1 – Build or load the FAISS index of code documents
-# ------------------------------------------------------------------
-def build_index(docs_path='code_corpus.json'):
-    # docs_path should be a JSON list of {"id": "...", "text": "..."} objects
-    with open(docs_path, 'r', encoding='utf-8') as f:
-        corpus = json.load(f)
+# Call the ChatCompletion endpoint with the constructed prompt  
+response = openai.ChatCompletion.create(  
+    model="gpt-4o-mini",               # Choose a model that supports chat format  
+    messages=[{"role": "user", "content": few_shot_prompt}],  
+    temperature=0.7,                  # Moderate randomness for natural answers  
+    max_tokens=200                    # Limit length of the generated reply  
+)  
 
-    texts = [item['text'] for item in corpus]
-    ids   = [item['id']   for item in corpus]
-
-    # Compute embeddings
-    embeddings = embedder.encode(texts, normalize_embeddings=True)
-
-    # Create a FAISS index (Inner Product for normalized vectors)
-    dim = embeddings.shape[1]
-    index = faiss.IndexFlatIP(dim)
-    index.add(embeddings)
-
-    return index, ids, texts
-
-index, doc_ids, doc_texts = build_index()
-
-# ------------------------------------------------------------------
-# Step 2 – Retrieve top‑k relevant snippets for a user query
-# ------------------------------------------------------------------
-def retrieve(query, k=3):
-    query_vec = embedder.encode([query], normalize_embeddings=True)
-    scores, I = index.search(query_vec, k)          # I contains row indices of matches
-    results = [doc_texts[i] for i in I[0]]
-    return results
-
-# ------------------------------------------------------------------
-# Step 3 – Compose the prompt with retrieved context and call the LLM
-# ------------------------------------------------------------------
-def ask_code_question(question):
-    # Retrieve supporting documents
-    context_chunks = retrieve(question, k=3)
-    context = "\n---\n".join(context_chunks)
-
-    # Build the final prompt
-    prompt = f"""You are an expert Python programmer. Use the following retrieved snippets to answer the question.
-    
-Context:
-{context}
-    
-Question: {question}
-Answer:"""
-
-    # Call OpenAI API (make sure OPENAI_API_KEY is set in env)
-    response = openai.ChatCompletion.create(
-        model="gpt-4o-mini",
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.2,
-        max_tokens=500
-    )
-    return response['choices'][0]['message']['content'].strip()
-
-# ------------------------------------------------------------------
-# Example usage
-# ------------------------------------------------------------------
-if __name__ == "__main__":
-    user_question = "How can I efficiently merge two large pandas DataFrames on a multi‑column key?"
-    answer = ask_code_question(user_question)
-    print("Answer:\n", answer)
+# Print the assistant's answer, which follows the pattern shown above  
+print(response.choices[0].message.content)
 */
 
