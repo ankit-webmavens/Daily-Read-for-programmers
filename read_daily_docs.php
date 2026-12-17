@@ -1,243 +1,254 @@
 <?php
-// 2026-12-15 20:44:23
+// 2026-12-17 07:36:49
 
 /* PHP
-Topic: Using Prepared Statements with PDO for Secure Database Access  
+Topic: PHP PDO Prepared Statements  
 
 Explanation:  
-Prepared statements separate SQL code from user‑supplied data, preventing SQL injection attacks. PDO (PHP Data Objects) provides a consistent API for many database systems, allowing you to prepare a query once and execute it multiple times with different parameters. When a statement is prepared, the database parses and compiles it, then you bind values to placeholders at execution time. This approach also improves performance for repeated queries. Using named or positional placeholders makes the code more readable and easier to maintain.
+Prepared statements separate SQL code from data, which protects against SQL injection attacks.  
+The PDO (PHP Data Objects) extension provides a uniform interface for accessing many databases.  
+You first prepare the SQL query with placeholders, then bind values and execute it.  
+This method also allows the database engine to reuse execution plans, improving performance.  
+Error handling can be managed with exceptions, making debugging easier.  
 
-Code example (PHP):
-<?php
-// Create a PDO connection (replace DSN, username, password with real values)
-$dsn = 'mysql:host=localhost;dbname=sample_db;charset=utf8mb4';
-$username = 'db_user';
-$password = 'secret';
-$options = [
-    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION, // Throw exceptions on errors
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,       // Fetch results as associative arrays
-];
-$pdo = new PDO($dsn, $username, $password, $options);
+Code example:  
+<?php  
+// Create a PDO instance (replace DSN, username, and password with real values)  
+$pdo = new PDO('mysql:host=localhost;dbname=testdb;charset=utf8mb4', 'dbuser', 'dbpass');  
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);  
 
-// Define the SQL with named placeholders
-$sql = 'INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())';
+// SQL query with named placeholders  
+$sql = 'INSERT INTO users (username, email, created_at) VALUES (:username, :email, :created_at)';  
 
-// Prepare the statement once
-$stmt = $pdo->prepare($sql);
+// Prepare the statement once  
+$stmt = $pdo->prepare($sql);  
 
-// Sample data that could come from a form or API
-$users = [
-    ['username' => 'alice',   'email' => 'alice@example.com'],
-    ['username' => 'bob',     'email' => 'bob@example.com'],
-    ['username' => 'charlie', 'email' => 'charlie@example.com'],
-];
+// Bind values to the placeholders  
+$stmt->bindValue(':username', 'johndoe', PDO::PARAM_STR);  
+$stmt->bindValue(':email', 'john@example.com', PDO::PARAM_STR);  
+$stmt->bindValue(':created_at', date('Y-m-d H:i:s'), PDO::PARAM_STR);  
 
-// Loop over data and execute the prepared statement with bound values
-foreach ($users as $user) {
-    $stmt->execute([
-        ':username' => $user['username'],
-        ':email'    => $user['email'],
-    ]);
-}
+// Execute the prepared statement  
+$stmt->execute();  
 
-// Fetch rows with a SELECT using positional placeholders
-$selectSql = 'SELECT id, username, email FROM users WHERE email LIKE ?';
-$selectStmt = $pdo->prepare($selectSql);
-$selectStmt->execute(['%example.com']); // Bind the wildcard search pattern
-$results = $selectStmt->fetchAll();
-
-foreach ($results as $row) {
-    echo "ID: {$row['id']}, Username: {$row['username']}, Email: {$row['email']}\n";
-}
+// Optional: get the ID of the inserted row  
+$insertedId = $pdo->lastInsertId();  
+echo "New user ID: " . $insertedId;  
 ?>
 */
 
 /* Laravel
-Topic: Laravel Queues with Redis
+Topic: Laravel Service Container and Dependency Injection
 
-Explanation:  
-Laravel queues allow time‑consuming tasks to be processed in the background, improving request response times.  
-Redis can be used as a fast, in‑memory driver for storing and retrieving queued jobs.  
-By configuring the queue connection to Redis, you can push jobs onto a Redis list and have workers process them asynchronously.  
-The queue system handles job retries, failures, and can be scaled horizontally by adding more workers.  
-This approach is ideal for sending emails, processing uploads, or any task that does not need to block the main request cycle.
+Explanation:
+The Laravel service container is a powerful tool that manages class dependencies and performs automatic injection. By binding abstractions to concrete implementations, you can decouple your code and make it easier to test. When a class is resolved from the container, Laravel inspects its constructor and provides the required dependencies automatically. This pattern promotes the SOLID principles, especially the Dependency Inversion Principle. You typically define bindings in a service provider and then type‑hint the abstraction in controllers, jobs, or other classes.
 
-Code Example with Comments:
+Code example with comments:
 
 <?php
-namespace App\Jobs;
+// app/Contracts/PaymentGateway.php
+namespace App\Contracts;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Bus\Dispatchable;
-use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Queue\SerializesModels;
-
-// This job will be placed onto the Redis queue and processed by a worker
-class SendWelcomeEmail implements ShouldQueue
+interface PaymentGateway
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+    public function charge(float $amount);
+}
 
-    public $userId; // Identifier for the user we want to email
+// app/Services/StripeGateway.php
+namespace App\Services;
 
-    // Constructor receives data needed for the job
-    public function __construct($userId)
+use App\Contracts\PaymentGateway;
+
+class StripeGateway implements PaymentGateway
+{
+    // Charge method implementation for Stripe
+    public function charge(float $amount)
     {
-        $this->userId = $userId;
-    }
-
-    // The handle method contains the logic that runs when the job is processed
-    public function handle()
-    {
-        // Retrieve the user model
-        $user = \App\Models\User::find($this->userId);
-
-        // If the user exists, send the welcome email
-        if ($user) {
-            \Mail::to($user->email)->send(new \App\Mail\WelcomeMail($user));
-        }
+        // Here you would call Stripe's API
+        return "Charged \${$amount} using Stripe.";
     }
 }
 
-// ---------------------------------------------------
-// Dispatching the job from a controller or service
-use App\Jobs\SendWelcomeEmail;
+// app/Providers/AppServiceProvider.php
+namespace App\Providers;
 
-// Assume $user is an instance of the User model
-SendWelcomeEmail::dispatch($user->id); // This pushes the job onto the Redis queue
+use Illuminate\Support\ServiceProvider;
+use App\Contracts\PaymentGateway;
+use App\Services\StripeGateway;
 
-// ---------------------------------------------------
-// .env configuration (add these lines)
-// QUEUE_CONNECTION=redis
-// REDIS_HOST=127.0.0.1
-// REDIS_PASSWORD=null
-// REDIS_PORT=6379
+class AppServiceProvider extends ServiceProvider
+{
+    public function register()
+    {
+        // Bind the PaymentGateway interface to the StripeGateway concrete class
+        $this->app->bind(PaymentGateway::class, StripeGateway::class);
+    }
 
-// ---------------------------------------------------
-// config/queue.php (relevant section)
-'connections' => [
+    public function boot()
+    {
+        //
+    }
+}
 
-    // Other connections ...
+// app/Http/Controllers/PaymentController.php
+namespace App\Http\Controllers;
 
-    'redis' => [
-        'driver' => 'redis',
-        'connection' => 'default',
-        'queue' => env('REDIS_QUEUE', 'default'),
-        'retry_after' => 90,
-        'block_for' => null,
-    ],
+use App\Contracts\PaymentGateway;
+use Illuminate\Http\Request;
 
-],
+class PaymentController extends Controller
+{
+    protected $gateway;
 
-// ---------------------------------------------------
-// Running the worker (execute in terminal)
-// php artisan queue:work redis --sleep=3 --tries=3
+    // Laravel injects the concrete implementation automatically
+    public function __construct(PaymentGateway $gateway)
+    {
+        $this->gateway = $gateway;
+    }
 
-// This command starts a worker that listens to the Redis queue, sleeps 3 seconds when no jobs are found, and retries a failed job up to 3 times.
+    public function charge(Request $request)
+    {
+        $amount = $request->input('amount');
+        // Use the injected gateway to process the payment
+        $result = $this->gateway->charge($amount);
+        return response()->json(['message' => $result]);
+    }
+}
+?>
 */
 
 /* MySQL
-Topic: Recursive Common Table Expressions (CTE) in MySQL
+Topic: Common Table Expressions (CTEs) and Recursive Queries  
 
 Explanation:  
-A Recursive CTE lets you query hierarchical or tree‑structured data in a single SELECT statement.  
-It consists of an anchor query that provides the starting rows and a recursive query that references the CTE itself.  
-MySQL evaluates the anchor part first, then repeatedly applies the recursive part until no new rows are produced.  
-You can control the depth of recursion with the MAX_RECURSION_DEPTH system variable or by adding a level limit in the query.  
-Recursive CTEs are useful for organizational charts, bill‑of‑materials, folder structures, or any data that references itself.
+A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
+CTEs improve readability by allowing you to break complex queries into logical building blocks.  
+When a CTE references itself, it becomes a recursive CTE, which is useful for traversing hierarchical data such as organization charts or category trees.  
+Recursive CTEs consist of an anchor member (the starting point) and a recursive member that repeatedly references the CTE until no new rows are produced.  
+MySQL supports CTEs from version 8.0 onward, and they can be combined with window functions for advanced analytics.
 
-Code example (comments start with --):
+Code example:  
 
--- Sample table representing an employee hierarchy
-CREATE TABLE employees (
-    emp_id INT PRIMARY KEY,
-    emp_name VARCHAR(50),
-    manager_id INT NULL   -- NULL indicates top‑level manager
-);
+-- Sample table for a simple employee hierarchy  
+CREATE TABLE employees (  
+    emp_id INT PRIMARY KEY,  
+    emp_name VARCHAR(50),  
+    manager_id INT NULL   -- references emp_id of the manager; NULL for top‑level manager  
+);  
 
--- Insert sample data
-INSERT INTO employees VALUES
-(1, 'Alice', NULL),      -- CEO
-(2, 'Bob', 1),           -- reports to Alice
-(3, 'Carol', 1),         -- reports to Alice
-(4, 'Dave', 2),          -- reports to Bob
-(5, 'Eve', 2),           -- reports to Bob
-(6, 'Frank', 3);         -- reports to Carol
+INSERT INTO employees VALUES  
+(1, 'Alice', NULL),   -- top‑level manager  
+(2, 'Bob', 1),  
+(3, 'Carol', 1),  
+(4, 'David', 2),  
+(5, 'Eve', 2),  
+(6, 'Frank', 3);  
 
--- Recursive CTE to list all subordinates of a given manager (e.g., manager_id = 1)
-WITH RECURSIVE subordinates AS (
-    -- Anchor member: start with the selected manager
-    SELECT emp_id, emp_name, manager_id, 1 AS level
-    FROM employees
-    WHERE manager_id = 1
+-- Recursive CTE to list each employee with their reporting chain depth  
+WITH RECURSIVE hierarchy AS (  
+    -- Anchor member: start with top‑level manager(s)  
+    SELECT emp_id, emp_name, manager_id, 1 AS depth  
+    FROM employees  
+    WHERE manager_id IS NULL  
 
-    UNION ALL
+    UNION ALL  
 
-    -- Recursive member: find employees whose manager is in the previous level
-    SELECT e.emp_id, e.emp_name, e.manager_id, s.level + 1
-    FROM employees e
-    INNER JOIN subordinates s ON e.manager_id = s.emp_id
-)
-SELECT emp_id, emp_name, manager_id, level
-FROM subordinates
-ORDER BY level, emp_id;
+    -- Recursive member: join employees to their managers  
+    SELECT e.emp_id, e.emp_name, e.manager_id, h.depth + 1  
+    FROM employees e  
+    INNER JOIN hierarchy h ON e.manager_id = h.emp_id  
+)  
+SELECT emp_id, emp_name, manager_id, depth  
+FROM hierarchy  
+ORDER BY depth, emp_id;   -- results show each employee and their level in the hierarchy.
 */
 
 /* JavaScript
-Topic: JavaScript Closures
+Topic: JavaScript Closures and the Module Pattern
 
 Explanation:  
-A closure is a function that retains access to the variables of its outer (enclosing) function even after that outer function has finished executing. This happens because the inner function forms a lexical environment that keeps references to the outer scope’s variables. Closures are useful for data privacy, creating function factories, and maintaining state in asynchronous callbacks. They enable patterns such as the module pattern and memoization without exposing internal details. Understanding closures is essential for writing robust, functional‑style JavaScript code.
+A closure is created when an inner function retains access to variables from its outer lexical scope even after that outer function has finished executing. This feature allows you to encapsulate private state and expose only the functionality you want, forming the basis of the module pattern. By returning an object whose methods are closures, you can keep data hidden from the global scope while still providing a public API. This approach helps avoid naming collisions and makes code easier to maintain. It is widely used for creating reusable components, especially before the advent of ES6 modules.
 
-Code example with comments:  
+Code example (module pattern using closures):
+```
+// IIFE creates a new scope and returns an object with public methods
+var CounterModule = (function () {
+    // private variable, not accessible from outside
+    var count = 0;
 
-function makeCounter(initialValue) {               // outer function creates a private variable
-    let count = initialValue;                     // this variable is captured by the inner function
+    // private helper function
+    function log(message) {
+        console.log(message);
+    }
 
-    return function() {                          // the inner function forms a closure over 'count'
-        count += 1;                               // it can read and modify the private variable
-        return count;                             // each call returns the updated count
+    // returned object forms the public API
+    return {
+        // increments the private count and logs it
+        increment: function () {
+            count++;
+            log('Count after increment: ' + count);
+        },
+        // decrements the private count and logs it
+        decrement: function () {
+            count--;
+            log('Count after decrement: ' + count);
+        },
+        // provides read‑only access to the current count
+        getCount: function () {
+            return count;
+        }
     };
-}
+})(); // the function runs immediately
 
-const counterA = makeCounter(0);                  // create a new counter starting at 0
-console.log(counterA()); // 1
-console.log(counterA()); // 2
+// Using the module
+CounterModule.increment(); // Count after increment: 1
+CounterModule.increment(); // Count after increment: 2
+CounterModule.decrement(); // Count after decrement: 1
+console.log('Current count is', CounterModule.getCount()); // Current count is 1
 
-const counterB = makeCounter(10);                 // independent counter with its own 'count' variable
-console.log(counterB()); // 11
-console.log(counterA()); // 3   // counterA retains its own state, unaffected by counterB.
+// Trying to access the private variable directly will fail
+console.log(CounterModule.count); // undefined (count is private)
+```
 */
 
 /* AI
-Topic Name: Few‑Shot Prompt Engineering with OpenAI Chat Completion API  
+Topic: Few‑Shot Prompt Engineering with OpenAI’s Chat Completion API  
 
 Explanation:  
-This technique shows the model a small number of example interactions (the “shots”) before asking the real question, guiding it toward the desired response style. By embedding the examples directly in the user message, you avoid extra system messages and keep context compact. It works well for tasks like formatting, role‑playing, or extracting structured data. Adjust temperature and max_tokens to balance creativity and brevity. The approach is model‑agnostic and can be reused across different OpenAI endpoints.  
+Few‑shot prompting supplies the model with a small number of example interactions inside the prompt, allowing it to infer the desired pattern without fine‑tuning.  
+The technique works well for tasks like classification, data extraction, or style transfer where a few representative cases clarify the intent.  
+You place the examples as a sequence of messages (system, user, assistant) before the actual user query, preserving the role structure.  
+The model then treats the new query as another instance of the demonstrated pattern, often producing more accurate and consistent results.  
+When using the OpenAI API, the same message list can be sent in a single request, keeping latency low and avoiding multiple calls.  
 
-Code Example (Python, using openai library):  
+Code example (Python, requires openai package and a valid API key):  
+
+import os  
 import openai  
 
-# Insert your OpenAI API key here  
-openai.api_key = "sk-YOUR_API_KEY"  
+# Set your OpenAI API key as an environment variable or replace with a string  
+openai.api_key = os.getenv("OPENAI_API_KEY")  
 
-# Build a few‑shot prompt that demonstrates the desired pattern  
-few_shot_prompt = """You are a helpful travel assistant.  
-User: I need a 3‑day itinerary for Kyoto focusing on food.  
-Assistant: Day 1: Breakfast at Nishiki Market, lunch at a ramen shop, dinner at a kaiseki restaurant.  
-User: Suggest a budget‑friendly hotel near Gion.  
-Assistant: Stay at Guest House Kyoto Costa, a clean, centrally located option for under $80 per night.  
-User: """  
+# Define a few‑shot prompt for converting informal sentences to formal English  
+messages = [  
+    {"role": "system", "content": "You are an expert language style converter. Convert informal sentences into formal, academic language."},  
+    {"role": "user", "content": "Hey, what's up?"},  
+    {"role": "assistant", "content": "Hello, how are you?"},  
+    {"role": "user", "content": "I kinda need some help with my project."},  
+    {"role": "assistant", "content": "I would appreciate assistance with my project."},  
+    # New input that the model should transform using the demonstrated pattern  
+    {"role": "user", "content": "Can you tell me the results?"}  
+]  
 
-# Call the ChatCompletion endpoint with the constructed prompt  
+# Call the ChatCompletion endpoint with the constructed messages  
 response = openai.ChatCompletion.create(  
-    model="gpt-4o-mini",               # Choose a model that supports chat format  
-    messages=[{"role": "user", "content": few_shot_prompt}],  
-    temperature=0.7,                  # Moderate randomness for natural answers  
-    max_tokens=200                    # Limit length of the generated reply  
+    model="gpt-4o-mini",   # or another chat model you have access to  
+    messages=messages,  
+    temperature=0.2        # lower temperature for more deterministic output  
 )  
 
-# Print the assistant's answer, which follows the pattern shown above  
-print(response.choices[0].message.content)
+# Extract and print the model's formal rewrite  
+formal_reply = response["choices"][0]["message"]["content"]  
+print(formal_reply)   # Expected output: "Could you provide the results?"  
 */
 
