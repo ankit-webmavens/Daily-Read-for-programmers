@@ -1,39 +1,48 @@
 <?php
-// 2026-12-17 07:36:49
+// 2026-12-18 06:58:08
 
 /* PHP
-Topic: PHP PDO Prepared Statements  
+Topic: PHP Generators for Memory‑Efficient Data Processing  
 
 Explanation:  
-Prepared statements separate SQL code from data, which protects against SQL injection attacks.  
-The PDO (PHP Data Objects) extension provides a uniform interface for accessing many databases.  
-You first prepare the SQL query with placeholders, then bind values and execute it.  
-This method also allows the database engine to reuse execution plans, improving performance.  
-Error handling can be managed with exceptions, making debugging easier.  
+Generators allow a function to produce a sequence of values lazily, yielding one item at a time instead of building an entire array in memory. This is especially useful when working with large data sets such as database rows, file lines, or API streams. By using the “yield” keyword, the function suspends its execution, remembers its state, and resumes when the next value is requested. Generators reduce memory consumption and can improve performance in I/O‑bound scripts. They are compatible with foreach loops, making them easy to integrate into existing code.
 
-Code example:  
-<?php  
-// Create a PDO instance (replace DSN, username, and password with real values)  
-$pdo = new PDO('mysql:host=localhost;dbname=testdb;charset=utf8mb4', 'dbuser', 'dbpass');  
-$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);  
+Code example (with inline comments):
 
-// SQL query with named placeholders  
-$sql = 'INSERT INTO users (username, email, created_at) VALUES (:username, :email, :created_at)';  
+<?php
+// A generator that reads a large CSV file line by line
+function readCsvLines(string $filePath): Generator
+{
+    // Open the file for reading
+    $handle = fopen($filePath, 'r');
+    if ($handle === false) {
+        throw new RuntimeException("Unable to open file: $filePath");
+    }
 
-// Prepare the statement once  
-$stmt = $pdo->prepare($sql);  
+    // Loop until end‑of‑file, yielding each row as an associative array
+    while (($row = fgetcsv($handle)) !== false) {
+        // Assume the first row contains column headers; skip it on first iteration
+        static $isHeader = true;
+        if ($isHeader) {
+            $headers = $row;
+            $isHeader = false;
+            continue;
+        }
 
-// Bind values to the placeholders  
-$stmt->bindValue(':username', 'johndoe', PDO::PARAM_STR);  
-$stmt->bindValue(':email', 'john@example.com', PDO::PARAM_STR);  
-$stmt->bindValue(':created_at', date('Y-m-d H:i:s'), PDO::PARAM_STR);  
+        // Combine headers with row values
+        $data = array_combine($headers, $row);
+        yield $data;               // Return one row, preserve function state
+    }
 
-// Execute the prepared statement  
-$stmt->execute();  
+    // Close the file when done
+    fclose($handle);
+}
 
-// Optional: get the ID of the inserted row  
-$insertedId = $pdo->lastInsertId();  
-echo "New user ID: " . $insertedId;  
+// Using the generator in a foreach loop
+foreach (readCsvLines('large_dataset.csv') as $record) {
+    // Process each record without loading the whole file into memory
+    echo $record['id'] . ': ' . $record['name'] . PHP_EOL;
+}
 ?>
 */
 
@@ -41,214 +50,183 @@ echo "New user ID: " . $insertedId;
 Topic: Laravel Service Container and Dependency Injection
 
 Explanation:
-The Laravel service container is a powerful tool that manages class dependencies and performs automatic injection. By binding abstractions to concrete implementations, you can decouple your code and make it easier to test. When a class is resolved from the container, Laravel inspects its constructor and provides the required dependencies automatically. This pattern promotes the SOLID principles, especially the Dependency Inversion Principle. You typically define bindings in a service provider and then type‑hint the abstraction in controllers, jobs, or other classes.
+The Service Container is Laravel’s powerful tool for managing class dependencies and performing dependency injection automatically. It resolves class instances, injecting their required dependencies without manual instantiation. By binding abstractions to concrete implementations, you can easily swap classes for testing or future changes. The container also supports contextual binding, allowing different implementations based on where they are injected. Using type‑hinting in controller constructors lets Laravel inject the needed services seamlessly.
 
 Code example with comments:
 
 <?php
-// app/Contracts/PaymentGateway.php
+
+namespace App\Http\Controllers;
+
+use App\Contracts\PaymentGateway;      // Contract (interface) for payment processing
+use App\Services\StripeGateway;        // Concrete implementation using Stripe
+use Illuminate\Routing\Controller;
+
+// Binding the interface to an implementation in a service provider
+// This would typically be placed in the register method of App\Providers\AppServiceProvider
+// $this->app->bind(PaymentGateway::class, StripeGateway::class);
+
+// Controller demonstrating automatic injection via the service container
+class OrderController extends Controller
+{
+    protected $paymentGateway;
+
+    // Laravel injects the concrete class bound to PaymentGateway automatically
+    public function __construct(PaymentGateway $paymentGateway)
+    {
+        $this->paymentGateway = $paymentGateway;   // Assigned for use in controller methods
+    }
+
+    // Example method that uses the injected payment gateway
+    public function store()
+    {
+        $orderData = request()->all();
+
+        // Process payment using the injected gateway
+        $result = $this->paymentGateway->charge($orderData['amount'], $orderData['currency']);
+
+        if ($result->successful()) {
+            // Continue with order creation logic...
+            return response()->json(['status' => 'order placed']);
+        }
+
+        return response()->json(['status' => 'payment failed'], 422);
+    }
+}
+
+// Contract definition (app/Contracts/PaymentGateway.php)
 namespace App\Contracts;
 
 interface PaymentGateway
 {
-    public function charge(float $amount);
+    public function charge(float $amount, string $currency);
 }
 
-// app/Services/StripeGateway.php
+// Concrete implementation (app/Services/StripeGateway.php)
 namespace App\Services;
 
 use App\Contracts\PaymentGateway;
+use Stripe\StripeClient;
 
 class StripeGateway implements PaymentGateway
 {
-    // Charge method implementation for Stripe
-    public function charge(float $amount)
+    protected $stripe;
+
+    public function __construct()
     {
-        // Here you would call Stripe's API
-        return "Charged \${$amount} using Stripe.";
+        $this->stripe = new StripeClient(config('services.stripe.secret'));
+    }
+
+    public function charge(float $amount, string $currency)
+    {
+        // Interact with Stripe API to create a charge
+        return $this->stripe->charges->create([
+            'amount' => $amount * 100, // Stripe expects amount in cents
+            'currency' => $currency,
+            'source' => request('stripe_token'),
+            'description' => 'Order payment',
+        ]);
     }
 }
-
-// app/Providers/AppServiceProvider.php
-namespace App\Providers;
-
-use Illuminate\Support\ServiceProvider;
-use App\Contracts\PaymentGateway;
-use App\Services\StripeGateway;
-
-class AppServiceProvider extends ServiceProvider
-{
-    public function register()
-    {
-        // Bind the PaymentGateway interface to the StripeGateway concrete class
-        $this->app->bind(PaymentGateway::class, StripeGateway::class);
-    }
-
-    public function boot()
-    {
-        //
-    }
-}
-
-// app/Http/Controllers/PaymentController.php
-namespace App\Http\Controllers;
-
-use App\Contracts\PaymentGateway;
-use Illuminate\Http\Request;
-
-class PaymentController extends Controller
-{
-    protected $gateway;
-
-    // Laravel injects the concrete implementation automatically
-    public function __construct(PaymentGateway $gateway)
-    {
-        $this->gateway = $gateway;
-    }
-
-    public function charge(Request $request)
-    {
-        $amount = $request->input('amount');
-        // Use the injected gateway to process the payment
-        $result = $this->gateway->charge($amount);
-        return response()->json(['message' => $result]);
-    }
-}
-?>
 */
 
 /* MySQL
-Topic: Common Table Expressions (CTEs) and Recursive Queries  
+Topic: Common Table Expressions (CTEs) and Recursive Queries
 
-Explanation:  
-A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
-CTEs improve readability by allowing you to break complex queries into logical building blocks.  
-When a CTE references itself, it becomes a recursive CTE, which is useful for traversing hierarchical data such as organization charts or category trees.  
-Recursive CTEs consist of an anchor member (the starting point) and a recursive member that repeatedly references the CTE until no new rows are produced.  
-MySQL supports CTEs from version 8.0 onward, and they can be combined with window functions for advanced analytics.
+Explanation:
+A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement. It improves readability by allowing you to break complex queries into logical building blocks. CTEs are defined using the WITH clause and can be recursive, enabling hierarchical data traversal such as organization charts or bill‑of‑materials. Recursive CTEs consist of an anchor member (the base case) and a recursive member that references the CTE itself. They execute until the recursive member returns no rows, making them ideal for depth‑first or breadth‑first traversals.
 
-Code example:  
-
--- Sample table for a simple employee hierarchy  
-CREATE TABLE employees (  
-    emp_id INT PRIMARY KEY,  
-    emp_name VARCHAR(50),  
-    manager_id INT NULL   -- references emp_id of the manager; NULL for top‑level manager  
-);  
-
-INSERT INTO employees VALUES  
-(1, 'Alice', NULL),   -- top‑level manager  
-(2, 'Bob', 1),  
-(3, 'Carol', 1),  
-(4, 'David', 2),  
-(5, 'Eve', 2),  
-(6, 'Frank', 3);  
-
--- Recursive CTE to list each employee with their reporting chain depth  
-WITH RECURSIVE hierarchy AS (  
-    -- Anchor member: start with top‑level manager(s)  
-    SELECT emp_id, emp_name, manager_id, 1 AS depth  
+Code example (MySQL 8.0+):
+WITH RECURSIVE employee_hierarchy AS (  
+    -- Anchor member: start with the top‑level manager (e.g., CEO with employee_id = 1)  
+    SELECT employee_id, manager_id, employee_name, 1 AS level  
     FROM employees  
-    WHERE manager_id IS NULL  
-
+    WHERE employee_id = 1  
+  
     UNION ALL  
-
-    -- Recursive member: join employees to their managers  
-    SELECT e.emp_id, e.emp_name, e.manager_id, h.depth + 1  
+  
+    -- Recursive member: find employees whose manager is in the hierarchy already built  
+    SELECT e.employee_id, e.manager_id, e.employee_name, eh.level + 1  
     FROM employees e  
-    INNER JOIN hierarchy h ON e.manager_id = h.emp_id  
+    INNER JOIN employee_hierarchy eh ON e.manager_id = eh.employee_id  
 )  
-SELECT emp_id, emp_name, manager_id, depth  
-FROM hierarchy  
-ORDER BY depth, emp_id;   -- results show each employee and their level in the hierarchy.
+SELECT employee_id, manager_id, employee_name, level  
+FROM employee_hierarchy  
+ORDER BY level, manager_id;  
+
+-- The query returns the entire reporting chain starting from the CEO, with each row indicating its depth (level) in the hierarchy.  
 */
 
 /* JavaScript
-Topic: JavaScript Closures and the Module Pattern
+Topic: Event Delegation
 
 Explanation:  
-A closure is created when an inner function retains access to variables from its outer lexical scope even after that outer function has finished executing. This feature allows you to encapsulate private state and expose only the functionality you want, forming the basis of the module pattern. By returning an object whose methods are closures, you can keep data hidden from the global scope while still providing a public API. This approach helps avoid naming collisions and makes code easier to maintain. It is widely used for creating reusable components, especially before the advent of ES6 modules.
+Event delegation is a technique where a single event listener is attached to a parent element instead of many listeners on individual child elements. It relies on the event bubbling mechanism, allowing the parent to capture events that originate from its descendants. This approach improves performance, especially when dealing with a large number of dynamic elements. It also simplifies code maintenance because you manage one handler rather than many. Use event delegation when you need to handle events on elements that are added to the DOM after the initial page load.
 
-Code example (module pattern using closures):
-```
-// IIFE creates a new scope and returns an object with public methods
-var CounterModule = (function () {
-    // private variable, not accessible from outside
-    var count = 0;
+Code example with comments:  
+// Attach a single click listener to the container element
+const listContainer = document.getElementById('todo-list');
 
-    // private helper function
-    function log(message) {
-        console.log(message);
-    }
-
-    // returned object forms the public API
-    return {
-        // increments the private count and logs it
-        increment: function () {
-            count++;
-            log('Count after increment: ' + count);
-        },
-        // decrements the private count and logs it
-        decrement: function () {
-            count--;
-            log('Count after decrement: ' + count);
-        },
-        // provides read‑only access to the current count
-        getCount: function () {
-            return count;
+listContainer.addEventListener('click', function(event) {
+    // Check if the clicked element matches the selector for delete buttons
+    if (event.target && event.target.matches('.delete-btn')) {
+        // Find the parent list item (li) of the clicked button
+        const listItem = event.target.closest('li');
+        // Remove the list item from the DOM
+        if (listItem) {
+            listItem.remove();
         }
-    };
-})(); // the function runs immediately
-
-// Using the module
-CounterModule.increment(); // Count after increment: 1
-CounterModule.increment(); // Count after increment: 2
-CounterModule.decrement(); // Count after decrement: 1
-console.log('Current count is', CounterModule.getCount()); // Current count is 1
-
-// Trying to access the private variable directly will fail
-console.log(CounterModule.count); // undefined (count is private)
-```
+    }
+});  
 */
 
 /* AI
-Topic: Few‑Shot Prompt Engineering with OpenAI’s Chat Completion API  
+Topic: Few‑Shot Prompt Engineering with the OpenAI Chat Completion API  
 
 Explanation:  
-Few‑shot prompting supplies the model with a small number of example interactions inside the prompt, allowing it to infer the desired pattern without fine‑tuning.  
-The technique works well for tasks like classification, data extraction, or style transfer where a few representative cases clarify the intent.  
-You place the examples as a sequence of messages (system, user, assistant) before the actual user query, preserving the role structure.  
-The model then treats the new query as another instance of the demonstrated pattern, often producing more accurate and consistent results.  
-When using the OpenAI API, the same message list can be sent in a single request, keeping latency low and avoiding multiple calls.  
+- Few‑shot prompting supplies the model with a handful of example input‑output pairs to shape its behavior.  
+- By embedding demonstrations directly in the user message, you can guide the model without fine‑tuning.  
+- This technique works well for classification, transformation, or extracting structured data.  
+- The examples should be clear, consistent, and as close as possible to the target task.  
+- Adjust the number of shots and the prompt wording to balance performance and token usage.  
 
-Code example (Python, requires openai package and a valid API key):  
+Code example (Python, using the openai library):  
 
 import os  
 import openai  
 
-# Set your OpenAI API key as an environment variable or replace with a string  
+# Load your API key from an environment variable for safety  
 openai.api_key = os.getenv("OPENAI_API_KEY")  
 
-# Define a few‑shot prompt for converting informal sentences to formal English  
-messages = [  
-    {"role": "system", "content": "You are an expert language style converter. Convert informal sentences into formal, academic language."},  
-    {"role": "user", "content": "Hey, what's up?"},  
-    {"role": "assistant", "content": "Hello, how are you?"},  
-    {"role": "user", "content": "I kinda need some help with my project."},  
-    {"role": "assistant", "content": "I would appreciate assistance with my project."},  
-    # New input that the model should transform using the demonstrated pattern  
-    {"role": "user", "content": "Can you tell me the results?"}  
-]  
+# Define a few‑shot prompt for sentiment analysis  
+prompt = """\
+Task: Determine the sentiment of a short review. Respond with "Positive", "Negative", or "Neutral".  
 
-# Call the ChatCompletion endpoint with the constructed messages  
+Example 1:  
+Review: "The phone battery lasts all day and charges quickly."  
+Sentiment: Positive  
+
+Example 2:  
+Review: "The app crashes every time I open it."  
+Sentiment: Negative  
+
+Example 3:  
+Review: "The product arrived on time, but the packaging was plain."  
+Sentiment: Neutral  
+
+Now classify the following review:  
+Review: "The coffee was surprisingly good, though a bit pricey."  
+Sentiment:"""  
+
 response = openai.ChatCompletion.create(  
-    model="gpt-4o-mini",   # or another chat model you have access to  
-    messages=messages,  
-    temperature=0.2        # lower temperature for more deterministic output  
+    model="gpt-4o-mini",               # Choose a suitable model  
+    messages=[{"role": "user", "content": prompt}],  
+    temperature=0.0,                   # Deterministic output for classification  
+    max_tokens=10                      # Limit token usage since answer is short  
 )  
 
-# Extract and print the model's formal rewrite  
-formal_reply = response["choices"][0]["message"]["content"]  
-print(formal_reply)   # Expected output: "Could you provide the results?"  
+# Extract and print the model's answer  
+answer = response.choices[0].message.content.strip()  
+print("Predicted sentiment:", answer)   # Expected output: Positive  
 */
 
