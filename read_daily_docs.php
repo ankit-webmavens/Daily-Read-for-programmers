@@ -1,259 +1,281 @@
 <?php
-// 2026-12-21 07:39:51
+// 2026-12-22 07:47:41
 
 /* PHP
-Topic: Prepared Statements with PDO (PHP Data Objects)
+Topic: PHP Traits – Reusing Method Implementations Across Classes
 
-Explanation:
-Prepared statements separate the SQL query structure from the data values, which prevents SQL injection attacks.  
-PDO provides a uniform interface for many databases, allowing you to switch drivers with minimal code changes.  
-You prepare the statement once, bind parameters, and execute it multiple times with different values.  
-Binding can be done by position (using ?) or by name (using :name), improving readability.  
-Errors are handled via exceptions, making debugging easier and keeping error handling consistent.
+Explanation:  
+Traits are a mechanism for code reuse in single inheritance languages like PHP.  
+A trait defines a set of methods that can be inserted into multiple classes without using inheritance.  
+They help avoid duplication when different class hierarchies need the same functionality.  
+If a class already has a method with the same name, the class’s method takes precedence, but conflicts can be resolved with the "insteadof" and "as" operators.  
+Traits can also contain properties, but those are shared as part of the class that uses the trait.
 
-Code example:
+Example:
+
 <?php
-// Enable exceptions for PDO errors
-$options = [
-    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-];
-
-// Create a PDO connection (adjust DSN, username, password as needed)
-$pdo = new PDO('mysql:host=localhost;dbname=testdb;charset=utf8mb4', 'dbuser', 'dbpass', $options);
-
-// Define an INSERT query with named placeholders
-$sql = "INSERT INTO users (username, email, created_at) VALUES (:username, :email, :created_at)";
-
-// Prepare the statement once
-$stmt = $pdo->prepare($sql);
-
-// Sample data array (could come from a form, API, etc.)
-$users = [
-    ['username' => 'alice', 'email' => 'alice@example.com'],
-    ['username' => 'bob',   'email' => 'bob@example.com'],
-    ['username' => 'carol', 'email' => 'carol@example.com'],
-];
-
-// Loop through data and execute the prepared statement for each row
-foreach ($users as $user) {
-    // Bind values and execute; created_at gets the current timestamp
-    $stmt->execute([
-        ':username'   => $user['username'],
-        ':email'      => $user['email'],
-        ':created_at' => date('Y-m-d H:i:s')
-    ]);
+// Define a reusable logging trait
+trait Logger {
+    // Log a message with a timestamp
+    public function log(string $message): void {
+        $time = date('Y-m-d H:i:s');
+        echo "[{$time}] {$message}\n";
+    }
 }
 
-// Optional: fetch the ID of the last inserted row
-$lastId = $pdo->lastInsertId();
-echo "Last inserted ID: $lastId\n";
+// First class that needs logging capability
+class User {
+    use Logger;               // Insert Logger methods into User
+
+    private $name;
+
+    public function __construct(string $name) {
+        $this->name = $name;
+        $this->log("User '{$this->name}' created.");
+    }
+
+    public function changeName(string $newName): void {
+        $this->log("User '{$this->name}' changing name to '{$newName}'.");
+        $this->name = $newName;
+    }
+}
+
+// Second class that also needs logging, but with an extra method
+class Order {
+    use Logger;               // Same Logger trait reused here
+
+    private $id;
+
+    public function __construct(int $id) {
+        $this->id = $id;
+        $this->log("Order #{$this->id} initialized.");
+    }
+
+    public function setStatus(string $status): void {
+        $this->log("Order #{$this->id} status set to '{$status}'.");
+    }
+}
+
+// Demonstration
+$user = new User('Alice');
+$user->changeName('Bob');
+
+$order = new Order(123);
+$order->setStatus('Processing');
 ?>
 */
 
 /* Laravel
-Topic: Laravel Service Container and Dependency Injection
+Topic: Laravel Queues with Redis
 
-Explanation:  
-The Laravel service container is a powerful tool for managing class dependencies and performing dependency injection automatically. It resolves objects by reading type hints in constructors or method signatures, allowing you to decouple implementation from usage. By binding interfaces to concrete classes in a service provider, you can swap implementations without changing the consuming code. This approach promotes testability, as mock implementations can be injected during unit tests. The container also supports contextual binding, enabling different implementations for the same interface in different parts of the application.
+Explanation:
+Laravel queues allow you to defer time‑consuming tasks (like sending emails or processing images) to a background worker, keeping HTTP requests fast.  
+Redis is a fast, in‑memory data store that Laravel can use as a queue driver, providing low latency and support for multiple workers.  
+To use Redis queues you configure the connection in `config/queue.php`, create a job class, and dispatch the job.  
+Workers are started with the Artisan command `php artisan queue:work redis`, and they will pull jobs from the Redis list automatically.  
+Using queues also gives you automatic retry handling, job failures, and the ability to monitor pending jobs via Laravel Horizon (optional).
 
-Code Example (with comments):
+Code Example (Job class, dispatch, and queue configuration):
 
-File: app/Contracts/PaymentGateway.php
+// app/Jobs/SendWelcomeEmail.php
 <?php
-namespace App\Contracts;
 
-interface PaymentGateway
+namespace App\Jobs;
+
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use App\Mail\WelcomeMail;
+use Mail;
+
+class SendWelcomeEmail implements ShouldQueue
 {
-    // Charge the given amount and return a boolean status
-    public function charge(float $amount): bool;
-}
-?>
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-File: app/Services/StripeGateway.php
-<?php
-namespace App\Services;
+    protected $user;   // The user instance to receive the email
 
-use App\Contracts\PaymentGateway;
-
-class StripeGateway implements PaymentGateway
-{
-    // Simulated charge method for Stripe
-    public function charge(float $amount): bool
+    /**
+     * Create a new job instance.
+     */
+    public function __construct($user)
     {
-        // Here you would interact with Stripe's SDK/API
-        // For demonstration, we assume the charge always succeeds
-        return true;
-    }
-}
-?>
-
-File: app/Providers/AppServiceProvider.php
-<?php
-namespace App\Providers;
-
-use Illuminate\Support\ServiceProvider;
-use App\Contracts\PaymentGateway;
-use App\Services\StripeGateway;
-
-class AppServiceProvider extends ServiceProvider
-{
-    public function register()
-    {
-        // Bind the PaymentGateway interface to the StripeGateway implementation
-        $this->app->bind(PaymentGateway::class, StripeGateway::class);
+        $this->user = $user;
     }
 
-    public function boot()
+    /**
+     * Execute the job.
+     */
+    public function handle()
     {
-        //
+        // Send the welcome email; this runs in the background worker
+        Mail::to($this->user->email)->send(new WelcomeMail($this->user));
     }
 }
-?>
 
-File: app/Http/Controllers/OrderController.php
-<?php
-namespace App\Http\Controllers;
+// Dispatching the job from a controller or any other place
+use App\Jobs\SendWelcomeEmail;
 
-use Illuminate\Http\Request;
-use App\Contracts\PaymentGateway;
-
-class OrderController extends Controller
+public function register(Request $request)
 {
-    protected $paymentGateway;
+    $user = User::create($request->all());
 
-    // Laravel injects the concrete implementation automatically
-    public function __construct(PaymentGateway $paymentGateway)
-    {
-        $this->paymentGateway = $paymentGateway;
-    }
+    // The job will be placed onto the Redis queue named 'default'
+    SendWelcomeEmail::dispatch($user)->onQueue('emails');
 
-    public function store(Request $request)
-    {
-        $amount = $request->input('total');
-
-        // Use the injected payment gateway to process the charge
-        if ($this->paymentGateway->charge($amount)) {
-            return response()->json(['status' => 'Payment successful']);
-        }
-
-        return response()->json(['status' => 'Payment failed'], 422);
-    }
+    return response()->json(['message' => 'User registered, welcome email queued.']);
 }
-?>
+
+// config/queue.php – set Redis as the default queue driver
+'default' => env('QUEUE_CONNECTION', 'redis'),
+
+'connections' => [
+
+    'redis' => [
+        'driver' => 'redis',
+        'connection' => 'default',
+        'queue' => env('REDIS_QUEUE', 'default'),   // queue name
+        'retry_after' => 90,
+        'block_for' => null,
+    ],
+
+    // ... other connections
+],
+
+// .env – make sure Redis connection details are present
+QUEUE_CONNECTION=redis
+REDIS_HOST=127.0.0.1
+REDIS_PASSWORD=null
+REDIS_PORT=6379
+
+// Start a worker that processes the 'emails' queue
+// Run this command in your terminal:
+php artisan queue:work redis --queue=emails --sleep=3 --tries=3
+
+// The worker will continuously pull jobs from the Redis list, execute the handle() method, and then remove the job.
 */
 
 /* MySQL
-Topic: Common Table Expressions (CTEs) and Recursive Queries
+Topic: Common Table Expressions (CTEs) and Recursive Queries in MySQL
 
-Explanation: 
-A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement. 
-CTEs improve readability by allowing you to break complex queries into logical building blocks. 
-They are defined using the WITH clause and can be either non‑recursive (single-use) or recursive (self‑referencing). 
-Recursive CTEs are useful for traversing hierarchical data such as organization charts, category trees, or graph structures. 
-The recursion terminates when the anchor query produces no additional rows, preventing infinite loops.
+Explanation:  
+A Common Table Expression (CTE) is a temporary result set that can be referenced within a SELECT, INSERT, UPDATE, or DELETE statement. CTEs are defined using the WITH clause and improve query readability by allowing you to break complex logic into named subqueries. MySQL 8.0 introduced support for both non‑recursive and recursive CTEs, enabling hierarchical data traversal such as organizational charts or category trees. A recursive CTE consists of an anchor member (the base case) and a recursive member that references the CTE itself, and it terminates when the recursive member returns no rows. This feature eliminates the need for procedural code or stored procedures for many hierarchical queries.
 
-Code example (recursive CTE to list an employee hierarchy):
+Code example (recursive CTE that lists an employee hierarchy):
 
-WITH RECURSIVE EmployeeHierarchy AS
-(
-    -- Anchor member: start with the top‑level manager (no manager_id)
-    SELECT 
-        employee_id,
-        employee_name,
-        manager_id,
-        1 AS level
+-- Sample table definition
+CREATE TABLE employees (
+    emp_id INT PRIMARY KEY,
+    emp_name VARCHAR(50),
+    manager_id INT NULL,               -- references emp_id of the manager
+    FOREIGN KEY (manager_id) REFERENCES employees(emp_id)
+);
+
+-- Insert sample data
+INSERT INTO employees (emp_id, emp_name, manager_id) VALUES
+(1, 'Alice', NULL),    -- top‑level manager
+(2, 'Bob', 1),
+(3, 'Carol', 1),
+(4, 'David', 2),
+(5, 'Eve', 2),
+(6, 'Frank', 4);
+
+-- Recursive CTE to retrieve the full reporting chain for a given employee (e.g., employee 6)
+WITH RECURSIVE hierarchy AS (
+    -- Anchor member: start with the target employee
+    SELECT emp_id, emp_name, manager_id, 0 AS level
     FROM employees
-    WHERE manager_id IS NULL
-
+    WHERE emp_id = 6
     UNION ALL
-
-    -- Recursive member: find direct reports of the previous level
-    SELECT 
-        e.employee_id,
-        e.employee_name,
-        e.manager_id,
-        eh.level + 1 AS level
+    -- Recursive member: join to the manager of the current row
+    SELECT e.emp_id, e.emp_name, e.manager_id, h.level + 1
     FROM employees e
-    INNER JOIN EmployeeHierarchy eh
-        ON e.manager_id = eh.employee_id
+    INNER JOIN hierarchy h ON e.emp_id = h.manager_id
 )
-SELECT 
-    employee_id,
-    employee_name,
-    manager_id,
-    level
-FROM EmployeeHierarchy
-ORDER BY level, manager_id, employee_id;
+SELECT emp_id, emp_name, manager_id, level
+FROM hierarchy
+ORDER BY level;
+
+-- The result shows employee 6 (Frank) at level 0, his manager David at level 1, 
+-- David's manager Bob at level 2, and Bob's manager Alice at level 3.
 */
 
 /* JavaScript
-Topic: JavaScript Closures
+Topic: Event Loop – Microtasks vs. Macrotasks
 
 Explanation:  
-A closure is created when an inner function retains access to the variables of its outer (enclosing) function even after that outer function has finished executing. This allows the inner function to “remember” the environment in which it was created, enabling data privacy and function factories. Closures are fundamental for implementing private state, partial application, and callbacks that need context. Because the captured variables are stored on the heap, they persist as long as any reference to the inner function exists. Understanding closures helps avoid common pitfalls such as unintentionally sharing mutable state across loop iterations.
+The JavaScript engine runs a single thread that repeatedly processes a queue of tasks. Tasks are divided into macrotasks (e.g., setTimeout, I/O callbacks) and microtasks (e.g., Promise .then, queueMicrotask). After each macrotask finishes, the engine empties the microtask queue before moving to the next macrotask. This ordering determines when asynchronous code runs and can affect UI updates, memory usage, and program correctness. Understanding the distinction helps avoid subtle bugs such as race conditions or unexpected rendering delays.
 
 Code Example:
-// Outer function that creates a private counter
-function makeCounter(initialValue) {
-    // This variable is captured by the inner function
-    let count = initialValue;
+// A macrotask scheduled with setTimeout
+setTimeout(() => {
+    console.log('macrotask: setTimeout');
+}, 0);
 
-    // The returned function forms a closure over 'count'
-    return function step(increment) {
-        // 'count' is still accessible here
-        count += increment;
-        return count;
-    };
-}
+// A microtask scheduled with a resolved Promise
+Promise.resolve().then(() => {
+    console.log('microtask: Promise.then');
+});
 
-// Create two independent counters
-const counterA = makeCounter(0);
-const counterB = makeCounter(10);
+// Another microtask using queueMicrotask
+queueMicrotask(() => {
+    console.log('microtask: queueMicrotask');
+});
 
-console.log(counterA(1)); // 1  (0 + 1)
-console.log(counterA(5)); // 6  (1 + 5)
-console.log(counterB(2)); // 12 (10 + 2)
-console.log(counterB(-3)); // 9  (12 - 3)
+console.log('synchronous code');
+
+// Expected output order:
+// synchronous code
+// microtask: Promise.then
+// microtask: queueMicrotask
+// macrotask: setTimeout
+
+// Explanation of output:
+// 1. The synchronous log runs first.
+// 2. Both Promise.then and queueMicrotask are placed in the microtask queue.
+// 3. The microtask queue is drained before the event loop proceeds to the next macrotask (the setTimeout callback).
 */
 
 /* AI
-Topic: Few‑Shot Prompt Engineering with OpenAI’s Chat Completion API  
+Topic: Few‑Shot Prompt Engineering with OpenAI’s Completion API  
 
 Explanation:  
-Few‑shot prompting supplies the model with a small number of example input‑output pairs within the same request, guiding it toward the desired behavior without fine‑tuning. By placing these examples in the system or user messages, the model can infer the pattern and apply it to new queries. This technique works well for tasks like text classification, data extraction, or style transfer where a full dataset is unavailable. The key is to keep examples concise and representative, and to separate them clearly from the actual user prompt. Proper formatting (e.g., JSON or bullet points) helps the model recognize the structure to replicate.
+Few‑shot prompting supplies the model with a handful of example input‑output pairs before the actual query, guiding its behavior without fine‑tuning. By embedding clear demonstrations in the prompt, the model can infer the desired format, style, or reasoning pattern. This technique works well for tasks like text classification, data extraction, or code generation where a consistent output schema is needed. The prompt must be concise yet explicit, and the examples should cover the edge cases you expect the model to handle. Adjusting the temperature and max_tokens parameters helps balance creativity with adherence to the demonstrated pattern.  
 
-Code example (Python, using openai library) with inline comments:  
+Code example (Python, using the openai library):  
 
-import os                                            # import OS for environment variables
-import openai                                         # OpenAI Python SDK
+import os  
+import openai  
 
-# Load API key from environment variable (set OPENAI_API_KEY beforehand)
-openai.api_key = os.getenv("OPENAI_API_KEY")
+# Set your OpenAI API key – replace with your own or set the OPENAI_API_KEY env var  
+openai.api_key = os.getenv("OPENAI_API_KEY")  
 
-# Define a few‑shot prompt that teaches the model to convert informal sentences to formal language
-few_shot_examples = [
-    {"role": "user", "content": "Hey, what's up?"},
-    {"role": "assistant", "content": "Hello, how may I assist you?"},
-    {"role": "user", "content": "Can you send me that file?"},
-    {"role": "assistant", "content": "Could you please forward the file to me?"},
-]
+# Build a few‑shot prompt for sentiment analysis  
+prompt = """\  
+Sentiment analysis examples:  
+Text: "I love the new phone, it's amazing!"  
+Sentiment: Positive  
 
-# The new query we want the model to transform
-new_query = {"role": "user", "content": "Give me the report ASAP"}
+Text: "The movie was too long and boring."  
+Sentiment: Negative  
 
-# Combine examples with the new query
-messages = few_shot_examples + [new_query]
+Now classify the following text:  
+Text: "The restaurant had great service but the food was mediocre."  
+Sentiment:"""  
 
-# Call the Chat Completion endpoint
-response = openai.ChatCompletion.create(
-    model="gpt-4o-mini",          # choose a suitable model
-    messages=messages,
-    temperature=0.2               # low temperature for deterministic output
-)
+response = openai.Completion.create(  
+    model="text-davinci-003",  
+    prompt=prompt,  
+    temperature=0,            # deterministic output  
+    max_tokens=5,             # only need the label  
+    top_p=1,  
+    frequency_penalty=0,  
+    presence_penalty=0,  
+    stop=["\n"]               # stop at end of line  
+)  
 
-# Extract and print the transformed sentence
-formal_output = response.choices[0].message.content.strip()
-print("Formal version:", formal_output)
+sentiment = response.choices[0].text.strip()  
+print("Predicted sentiment:", sentiment)   # Expected output: Positive or Negative based on context.  
 */
 
